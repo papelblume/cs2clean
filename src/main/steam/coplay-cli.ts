@@ -8,9 +8,9 @@ import { othersToFind, pickFriends, pickMatchPlayers } from "./pick";
 const now = Math.floor(Date.now() / 1000);
 try {
   const local = process.argv[2] ?? null;
-  const { localName, entries, friends = [], localPresence } = readCoplay(local);
+  const { localName, entries, total = entries.length, truncated, friends = [], localPresence } = readCoplay(local);
   console.log(`Signed in to Steam as: ${localName ?? "?"}`);
-  console.log(`Players list: ${entries.length} entries (newest first)\n`);
+  console.log(`Players list: ${total} entries${truncated ? " (too many to read: only the first 5000 were looked at)" : ""}; the newest ${entries.length} are read (newest first)\n`);
   for (const e of [...entries].sort((a, b) => b.time - a.time).slice(0, 40)) {
     const ago = now - e.time;
     const when = ago < 90 ? `${ago} s ago` : ago < 5400 ? `${Math.round(ago / 60)} min ago` : `${Math.round(ago / 3600)} h ago`;

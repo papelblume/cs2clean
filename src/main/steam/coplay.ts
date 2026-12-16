@@ -53,12 +53,30 @@ export interface FriendInGame {
 
 export interface CoplayResult {
   localName: string | null;
+  /** The newest entries of Steam's list (at most KEEP_NEWEST), newest first. */
   entries: CoplayEntry[];
+  /** How many entries Steam's whole list holds; missing on older app builds. */
+  total?: number;
+  /** The list was longer than MAX_READ, so only its first MAX_READ entries were looked at. */
+  truncated?: boolean;
   /** Friends playing CS2 now. Steam leaves friends out of the players list, so a friend in your match
    * (often your party) is only found here. Missing on older app builds. */
   friends?: FriendInGame[];
   /** Our own rich presence (e.g. steam_player_group, the party), when Steam gives it. */
   localPresence?: Record<string, string>;
+}
+
+/**
+ * How many entries of Steam's list are looked at. This was 500, which a Premier player passes within weeks; Steam doesn't
+ * promise any order, so the entries cut off could be the newest. Reading an entry's time is two cheap calls.
+ */
+const MAX_READ = 5000;
+/** How many of them are handed back: the newest. A match has at most about twenty players; the rest is history. */
+const KEEP_NEWEST = 300;
+
+/** The newest `limit` rows, newest first (rows with equal times keep their order). */
+export function newestFirst<T extends { time: number }>(rows: T[], limit: number): T[] {
+  return [...rows].sort((a, b) => b.time - a.time).slice(0, limit);
 }
 
 const CLIENT_VERSION = "SteamClient021";
@@ -167,17 +185,19 @@ export function readCoplay(localSteamId?: string | null): CoplayResult {
 
     const localName = (call(friends, 0, P.personaName) as string | null) || null;
     const n = call(friends, 50, P.count) as number;
-    const entries: CoplayEntry[] = [];
-    for (let i = 0; i < Math.min(n, 500); i++) {
+    // First every entry's time (two calls each), then the app id and the name of the newest ones only.
+    const rows: { id: bigint; time: number }[] = [];
+    for (let i = 0; i < Math.min(n, MAX_READ); i++) {
       const id = steamIdCall(friends, 51, P.friendAt, i);
       if (!id) continue;
-      entries.push({
-        steamId: id.toString(),
-        name: cleanName(call(friends, 7, P.friendName, id) as string | null),
-        appId: call(friends, 53, P.game, id) as number,
-        time: call(friends, 52, P.time, id) as number,
-      });
+      rows.push({ id, time: call(friends, 52, P.time, id) as number });
     }
+    const entries: CoplayEntry[] = newestFirst(rows, KEEP_NEWEST).map((r) => ({
+      steamId: r.id.toString(),
+      name: cleanName(call(friends, 7, P.friendName, r.id) as string | null),
+      appId: call(friends, 53, P.game, r.id) as number,
+      time: r.time,
+    }));
 
     const presenceOf = (id: bigint): Record<string, string> => {
       const out: Record<string, string> = {};
@@ -207,7 +227,7 @@ export function readCoplay(localSteamId?: string | null): CoplayResult {
     } catch {
       /* keep what we have */
     }
-    return { localName, entries, friends: inGame, localPresence };
+    return { localName, entries, total: n, truncated: n > MAX_READ, friends: inGame, localPresence };
   } finally {
     if (user) call(client, 4, P.releaseUser, pipe, user);
     call(client, 1, P.releasePipe, pipe);
