@@ -573,6 +573,28 @@ describe("SteamSource: a map Steam lists no players for, and players added by ha
     src.stop();
   });
 
+  it("starts a rescan as soon as the read that is out ends, when one is asked for meanwhile", async () => {
+    const reads: number[] = [];
+    let finish: () => void = () => {};
+    const src = new SteamSource({
+      scan: () => new Promise<CoplayResult>((resolve) => {
+        reads.push(Date.now());
+        finish = () => resolve({ localName: "Nova", entries: [], friends: [] });
+      }),
+      listen: () => () => {},
+      fastMs: 8_000,
+      slowMs: 60_000,
+    });
+    src.start();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(reads).toHaveLength(1); // a read is out
+    src.refresh();                 // the Rescan button, meanwhile
+    finish();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(reads).toHaveLength(2); // not 8 s later
+    src.stop();
+  });
+
   it("gives up on a list only after a few minutes, and takes it back when Steam lists players after all", async () => {
     let list: CoplayEntry[] = [];
     const { src, hold, matches } = make(() => list);

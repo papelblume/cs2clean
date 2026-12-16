@@ -123,8 +123,8 @@ export class SteamSource extends GameSource {
   private statusFriends = new Map<string, { steamId: string; name: string }>();
   private stopStatus: (() => void) | null = null;
   private namesWarned = false;
-  /** A `status` list arrived while a scan was running: scan again as soon as it ends, not after the usual wait. */
-  private statusRescan = false;
+  /** A `status` list arrived, or a rescan was asked for, while a scan was running: scan again as soon as it ends, not after the usual wait. */
+  private rescanAtOnce = false;
   /** When CS2's current session began, as far as we know (the first game-state post since it wasn't running). */
   private sessionStart: number | null = null;
   private lastHint: string | null = null;
@@ -185,7 +185,8 @@ export class SteamSource extends GameSource {
   }
 
   refresh(): void {
-    this.schedule(0);
+    if (this.scanning) this.rescanAtOnce = true; // a read is out and may be stale: the next one starts as soon as it ends
+    else this.schedule(0);
   }
 
   private get gsiLive(): boolean {
@@ -348,7 +349,7 @@ export class SteamSource extends GameSource {
     if (!this.inMap || b.players.length === 0) return; // not in a match, or not connected to a server
     this.lobby = b.players;
     this.hintAt = null;
-    if (this.scanning) this.statusRescan = true; // the scan in progress may have read the friends before this list
+    if (this.scanning) this.rescanAtOnce = true; // the scan in progress may have read the friends before this list
     else this.schedule(0);
   }
 
@@ -495,8 +496,8 @@ export class SteamSource extends GameSource {
       this.setProblem(e instanceof Error ? e.message : String(e));
     } finally {
       this.scanning = false;
-      const again = this.statusRescan;
-      this.statusRescan = false;
+      const again = this.rescanAtOnce;
+      this.rescanAtOnce = false;
       this.schedule(again ? 0 : this.nextDelay());
     }
   }

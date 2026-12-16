@@ -191,6 +191,16 @@ function ApiKeysCard({ s }: { s: AppState }) {
 
 // ------------------------------------------------------------------ match
 
+/** Reads Steam's players list again now instead of at the next scheduled read; shows that it is working for a moment. */
+function RescanButton() {
+  const [busy, setBusy] = useState(false);
+  const rescan = () => {
+    setBusy(true);
+    void bridge.rescan().finally(() => setTimeout(() => setBusy(false), 3000));
+  };
+  return <button className="linkish" disabled={busy} onClick={rescan}>{busy ? "Rescanning…" : "Rescan"}</button>;
+}
+
 /** Puts the diagnostics on the clipboard, for a bug report; says so for a moment. */
 function CopyDiagnostics() {
   const [copied, setCopied] = useState(false);
@@ -215,21 +225,28 @@ function MatchCard({ s }: { s: AppState }) {
         <h2>{title}</h2>
         {s.game.source === "replay" && <span className="tag" title="Playing a recorded session, not live data">Replay</span>}
       </div>
-      {s.game.problem && <p className="problem small">{s.game.problem}</p>}
+      {s.game.problem && (
+        <p className="problem small">
+          {s.game.problem}
+          {s.game.source === "steam" && <RescanButton />}
+        </p>
+      )}
       {s.game.rosterUnavailable && (
         <p className="notice small">
           {s.game.rosterGaveUp ? (
             <>
               <strong>Steam isn't listing this match's players.</strong> On a community server or an offline match that
               is normal: CS2 only tells Steam about matchmaking matches, so CS2Clean can't find the players by itself.
-              Add the players you want to check below. In a matchmaking match this is a bug: copy the diagnostics and attach
-              them to an issue on GitHub.
+              Add the players you want to check below. In a matchmaking match, try Rescan; if that doesn't help, copy the
+              diagnostics and attach them to an issue on GitHub.
+              <RescanButton />
               <CopyDiagnostics />
             </>
           ) : (
             <>
               <strong>Steam hasn't listed this match's players yet.</strong> Still looking. On a community server or an
               offline match it never will: add the players you want to check below.
+              <RescanButton />
             </>
           )}
         </p>

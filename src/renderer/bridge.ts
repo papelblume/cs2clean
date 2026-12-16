@@ -180,6 +180,7 @@ function simulated(): Bridge {
     pauseHotkeys: async () => {},
     setStartWithWindows: async (on) => set({ startWithWindows: on }),
     setAutoOpenFriendsList: async (on) => set({ autoOpenFriendsList: on }),
+    rescan: async () => {},
     copyDiagnostics: async () => {},
     // The same answer as the real controller's (shared/overlay-keys.ts).
     toggleOverlay: async () => set({ overlay: pressViewKey(state.overlay, "lobby") }),

@@ -274,6 +274,11 @@ export class Controller extends EventEmitter<{ state: [AppState] }> {
     return true;
   }
 
+  /** The Rescan button: read the game source again now (Steam's players list) instead of at its next scheduled read. */
+  rescan(): void {
+    this.deps.source.refresh();
+  }
+
   /**
    * Plain text for a bug report: the app's version and system, and what the game source last saw (for Steam: how its
    * players list read). No player names and no Steam IDs.

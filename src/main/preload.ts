@@ -18,6 +18,7 @@ const bridge: Bridge = {
   setStartWithWindows: (on) => ipcRenderer.invoke("startup:set", on),
   setAutoOpenFriendsList: (on) => ipcRenderer.invoke("friends-window:set", on),
   pauseHotkeys: (paused) => ipcRenderer.invoke("hotkey:pause", paused),
+  rescan: () => ipcRenderer.invoke("scan:rescan"),
   copyDiagnostics: () => ipcRenderer.invoke("diagnostics:copy"),
   toggleOverlay: () => ipcRenderer.invoke("overlay:toggle"),
   toggleDetail: () => ipcRenderer.invoke("overlay:detail"),

@@ -1216,6 +1216,13 @@ describe("Controller", () => {
     c.stop();
   });
 
+  it("rescans on the Rescan button by asking the source to read again now", async () => {
+    const src = new FakeSource();
+    const { c } = setup({}, src);
+    c.rescan();
+    expect(src.refreshed).toBe(1);
+  });
+
   it("makes a bug report text: version, system, and what the source saw", async () => {
     const src = new FakeSource();
     src.diagnostics = () => "reads of Steam's players list: 3";

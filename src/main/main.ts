@@ -478,6 +478,7 @@ if (!app.requestSingleInstanceLock()) {
         applyHotkeys({ lobby: o.hotkey, detail: o.detailHotkey, cycle: o.cycleHotkey, previous: o.previousHotkey });
       }
     });
+    ipcMain.handle("scan:rescan", () => controller.rescan());
     ipcMain.handle("diagnostics:copy", () => clipboard.writeText(controller.diagnostics()));
     ipcMain.handle("overlay:toggle", () => controller.toggleOverlay());
     ipcMain.handle("overlay:detail", () => controller.toggleDetail());

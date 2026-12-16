@@ -216,6 +216,8 @@ export interface Bridge {
   setAutoOpenFriendsList(on: boolean): Promise<void>;
   /** Turns the hotkeys off while Settings waits for a key press, so the press reaches the page. */
   pauseHotkeys(paused: boolean): Promise<void>;
+  /** Reads the match's players again now (Steam's players list) instead of at the next scheduled read. */
+  rescan(): Promise<void>;
   /** Puts the diagnostics (version, system, what the app saw of Steam's players list; no names or IDs) on the clipboard. */
   copyDiagnostics(): Promise<void>;
   toggleOverlay(): Promise<void>;
