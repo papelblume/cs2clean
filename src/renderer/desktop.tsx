@@ -191,6 +191,18 @@ function ApiKeysCard({ s }: { s: AppState }) {
 
 // ------------------------------------------------------------------ match
 
+/** Puts the diagnostics on the clipboard, for a bug report; says so for a moment. */
+function CopyDiagnostics() {
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    void bridge.copyDiagnostics().then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
+  };
+  return <button className="linkish" onClick={copy}>{copied ? "Copied" : "Copy diagnostics"}</button>;
+}
+
 function MatchCard({ s }: { s: AppState }) {
   const rows = s.lobby.rows;
   // Players added by hand with no match behind them: a list of checked players, not "your match".
@@ -210,7 +222,9 @@ function MatchCard({ s }: { s: AppState }) {
             <>
               <strong>Steam isn't listing this match's players.</strong> On a community server or an offline match that
               is normal: CS2 only tells Steam about matchmaking matches, so CS2Clean can't find the players by itself.
-              Add the players you want to check below.
+              Add the players you want to check below. In a matchmaking match this is a bug: copy the diagnostics and attach
+              them to an issue on GitHub.
+              <CopyDiagnostics />
             </>
           ) : (
             <>

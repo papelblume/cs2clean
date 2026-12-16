@@ -5,7 +5,7 @@ import type { FriendsWindow } from "../src/main/steam/friends-window";
 import type { CoplayEntry, CoplayResult, FriendInGame } from "../src/main/steam/coplay";
 import { gsiConfig, libraryPaths, parseGsi, parseLoginUsers, startGsiServer, type GameState } from "../src/main/steam/gsi";
 import { isCs2Running } from "../src/main/steam/process";
-import { expectedOthers, othersToFind, pickFriends, pickMatchPlayers } from "../src/main/steam/pick";
+import { expectedOthers, othersToFind, pickFriends, pickMatchPlayers, summarizeCoplay } from "../src/main/steam/pick";
 import type { MatchState } from "../src/shared/types";
 import { ago, flagged } from "../src/renderer/parts";
 
@@ -50,6 +50,12 @@ describe("picking the match from Steam's players list", () => {
     expect(expectedOthers("scrimcomp2v2")).toBe(3);
     expect(expectedOthers("competitive")).toBe(9);
     expect(pickMatchPlayers([], { now }).players).toEqual([]);
+  });
+
+  it("sums up what the list holds, in numbers, for a bug report", () => {
+    const entries = [E(1, now - 40), E(2, now - 4000), E(3, now - 10, 440), { ...E(0, now - 5), steamId: ME }];
+    expect(summarizeCoplay(entries, { now, localSteamId: ME, matchStart: now - 90 })).toEqual({ cs2: 2, newestCs2AgeS: 40, inWindow: 1 });
+    expect(summarizeCoplay([], { now })).toEqual({ cs2: 0, newestCs2AgeS: null, inWindow: 0 });
   });
 
   it("looks for a mode's other players, but never more than the lobby looks up", () => {
@@ -549,6 +555,21 @@ describe("SteamSource: a map Steam lists no players for, and players added by ha
     expect(matches.at(-1)).toMatchObject({ map: "de_dust2", players: [], rosterUnavailable: false }); // too early to say
     await hold(community, 40_000);
     expect(matches.at(-1)).toMatchObject({ players: [], rosterUnavailable: true, rosterGaveUp: false }); // "still looking"
+    src.stop();
+  });
+
+  it("tells in numbers, with no names or IDs, what Steam's list held when nobody was listed", async () => {
+    const t = () => Math.floor(Date.now() / 1000);
+    // Steam holds entries, but they are old or from another game: none is this match's.
+    const { src, hold } = make(() => [E(1, t() - 3600), E(2, t() - 7200), E(3, t() - 30, 440)]);
+    src.start();
+    await hold(community, 60_000);
+    const text = src.diagnostics();
+    expect(text).toContain("notice: still looking");
+    expect(text).toContain("players listed by Steam: no");
+    expect(text).toMatch(/list 3 entries, CS2 2 \(newest 3600 s old\), in window 0, picked 0/);
+    expect(text).not.toMatch(/7656119/); // no Steam IDs
+    expect(text).not.toContain("p1");    // no names
     src.stop();
   });
 

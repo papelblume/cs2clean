@@ -28,11 +28,36 @@ export interface PickResult {
   others: CoplayEntry[];
 }
 
+/** Unix seconds before which an entry can't be this match's. Steam can report players a little before the game-state feed tells us the map loaded. */
+function windowStart(o: PickOptions): number {
+  return o.matchStart != null ? o.matchStart - 180 : o.now - (o.recentS ?? 15 * 60);
+}
+
+export interface CoplaySummary {
+  /** CS2 entries other than ours. */
+  cs2: number;
+  /** How old the newest of them is (s); null when there is none. */
+  newestCs2AgeS: number | null;
+  /** How many of them fall inside the window the match's players are looked for in. */
+  inWindow: number;
+}
+
+/** What Steam's list holds, in numbers only (no names or IDs), to say why nobody was picked (see SteamSource.diagnostics). */
+export function summarizeCoplay(entries: CoplayEntry[], o: PickOptions): CoplaySummary {
+  const since = windowStart(o);
+  const cs2 = entries.filter((e) => e.appId === CS2_APP_ID && e.steamId !== o.localSteamId);
+  const newest = cs2.reduce((m, e) => Math.max(m, e.time), 0);
+  return {
+    cs2: cs2.length,
+    newestCs2AgeS: newest > 0 ? o.now - newest : null,
+    inWindow: cs2.filter((e) => e.time >= since && e.time <= o.now + 60).length,
+  };
+}
+
 export function pickMatchPlayers(entries: CoplayEntry[], o: PickOptions): PickResult {
   const expected = o.expectedOthers ?? othersToFind(null);
   const gap = o.groupGapS ?? 20;
-  // Steam can report players a little before the game-state feed tells us the map loaded.
-  const since = o.matchStart != null ? o.matchStart - 180 : o.now - (o.recentS ?? 15 * 60);
+  const since = windowStart(o);
   const seen = new Set<string>();
   const recent = entries
     .filter((e) => e.appId === CS2_APP_ID && e.steamId !== o.localSteamId && e.time >= since && e.time <= o.now + 60)

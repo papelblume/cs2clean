@@ -5,6 +5,7 @@
 //   DEBUG=csst npm run start       # csst.at fallback only
 //   DEBUG=leetify npm run start    # Leetify API only
 //   DEBUG=csst,leetify npm run start  # both
+//   DEBUG=coplay npm run start     # every read of Steam's players list (numbers only)
 
 export function debug(category: string, ...args: unknown[]): void {
   const env = process.env.DEBUG ?? "";

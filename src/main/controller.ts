@@ -274,6 +274,19 @@ export class Controller extends EventEmitter<{ state: [AppState] }> {
     return true;
   }
 
+  /**
+   * Plain text for a bug report: the app's version and system, and what the game source last saw (for Steam: how its
+   * players list read). No player names and no Steam IDs.
+   */
+  diagnostics(): string {
+    const g = this.state.game;
+    return [
+      `CS2Clean ${this.state.version} on ${process.platform} ${process.arch}, ${new Date().toISOString()}`,
+      `source: ${g.source}, CS2 ${g.running ? "running" : "not running"}, problem: ${g.problem ?? "none"}`,
+      this.deps.source.diagnostics(),
+    ].filter(Boolean).join("\n");
+  }
+
   setOverlayVisible(visible: boolean): void {
     this.update({ overlay: { ...this.state.overlay, visible } });
   }

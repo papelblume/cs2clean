@@ -1216,6 +1216,15 @@ describe("Controller", () => {
     c.stop();
   });
 
+  it("makes a bug report text: version, system, and what the source saw", async () => {
+    const src = new FakeSource();
+    src.diagnostics = () => "reads of Steam's players list: 3";
+    const { c } = setup({}, src);
+    const text = c.diagnostics();
+    expect(text).toContain(`CS2Clean ${c.state.version} on ${process.platform}`);
+    expect(text).toContain("reads of Steam's players list: 3");
+  });
+
   it("passes on that the source has given up on the players list, and takes it back", async () => {
     const src = new FakeSource();
     const { c } = setup({}, src);

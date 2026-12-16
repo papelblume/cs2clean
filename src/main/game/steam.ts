@@ -13,7 +13,8 @@ import { matchProfileFriends } from "../steam/miniprofile";
 import { matchLobbyNames, type NameCandidate } from "../steam/name-match";
 import type { GameState } from "../steam/gsi";
 import type { FriendsWindow } from "../steam/friends-window";
-import { othersToFind, pickFriends, pickMatchPlayers } from "../steam/pick";
+import { othersToFind, pickFriends, pickMatchPlayers, summarizeCoplay, type CoplaySummary, type PickOptions } from "../steam/pick";
+import { debug } from "../logger";
 import { matchFriends, type FriendMatch, type UiResult } from "../steam/steam-ui";
 import { MAX_MANUAL } from "../../shared/lobby-size";
 import { GameSource, type AddPlayerResult } from "./source";
@@ -81,6 +82,22 @@ const ROSTER_MIN_SCANS = 3;
 // "community server": the window says "still looking" until the map has been up this long (rosterGaveUp).
 const ROSTER_GIVE_UP_MS = 180_000;
 
+/** What one read of Steam's players list found: numbers only, kept for diagnostics(). */
+interface ScanNote extends CoplaySummary {
+  mapAgeS: number | null;
+  total: number;
+  truncated: boolean;
+  picked: number;
+  friendsInCs2: number;
+}
+const MAX_SCAN_NOTES = 30; // about four minutes of reads while a roster is missing
+
+function describeScan(n: ScanNote): string {
+  const age = (s: number | null) => (s == null ? "-" : `${s} s`);
+  return `map up ${age(n.mapAgeS)}: list ${n.total} entries${n.truncated ? " (cut)" : ""}, CS2 ${n.cs2} (newest ${age(n.newestCs2AgeS)} old), `
+    + `in window ${n.inWindow}, picked ${n.picked}, friends in CS2 ${n.friendsInCs2}`;
+}
+
 export class SteamSource extends GameSource {
   readonly kind = "steam" as const;
   private game: GameState | null = null;
@@ -125,6 +142,7 @@ export class SteamSource extends GameSource {
   private timer: NodeJS.Timeout | null = null;
   private watchdog: NodeJS.Timeout | null = null;
   private scanning = false;
+  private scanNotes: ScanNote[] = [];
   /**
    * True from stop() until the next start(). A scan or a friends-list try that is still out when the source is stopped
    * ends afterwards, and must not set the next one going: that would keep the loop alive for good.
@@ -426,12 +444,14 @@ export class SteamSource extends GameSource {
       const res = await this.deps.scan(local);
       this.localName = res.localName;
       if (this.gsiLive && this.game?.map) this.scansInMap++;
-      const picked = pickMatchPlayers(res.entries, {
+      const pickOpts: PickOptions = {
         now: Math.floor(this.now / 1000),
         localSteamId: local,
         matchStart: this.matchStart != null ? Math.floor(this.matchStart / 1000) : null,
         expectedOthers: others,
-      });
+      };
+      const picked = pickMatchPlayers(res.entries, pickOpts);
+      this.noteScan(res, summarizeCoplay(res.entries, pickOpts), picked.players.length);
       if (this.inMap) {
         // Detect a new match group: significant time gap from the previous group, or all current players
         // have disappeared from the coplay list (a new server on the same map).
@@ -479,6 +499,35 @@ export class SteamSource extends GameSource {
       this.statusRescan = false;
       this.schedule(again ? 0 : this.nextDelay());
     }
+  }
+
+  /** Keeps what a read of Steam's list found (the last MAX_SCAN_NOTES), and logs it under DEBUG=coplay. */
+  private noteScan(res: CoplayResult, sum: CoplaySummary, picked: number): void {
+    const note: ScanNote = {
+      ...sum,
+      mapAgeS: this.mapSince != null ? Math.round((this.now - this.mapSince) / 1000) : null,
+      total: res.total ?? res.entries.length,
+      truncated: res.truncated === true,
+      picked,
+      friendsInCs2: res.friends?.length ?? 0,
+    };
+    this.scanNotes.push(note);
+    if (this.scanNotes.length > MAX_SCAN_NOTES) this.scanNotes.shift();
+    debug("coplay", describeScan(note));
+  }
+
+  /** Why nobody may be listed, in plain text for a bug report: where the roster logic stands and what Steam's list held. */
+  override diagnostics(): string {
+    const g = this.game;
+    const feed = this.gsiLive ? "live" : this.gsiAt === 0 ? "never heard from" : "silent";
+    const notice = this.rosterGaveUp ? "gave up" : this.rosterUnavailable ? "still looking" : "none";
+    return [
+      `game state feed: ${feed}; map: ${g?.map ?? "-"}, mode: ${g?.mode ?? "-"}, phase: ${g?.phase ?? "-"}`,
+      `map up: ${this.mapSince != null ? Math.round((this.now - this.mapSince) / 1000) + " s" : "-"}; good reads of Steam's list since: ${this.scansInMap}; players listed by Steam: ${this.listed ? "yes" : "no"}; notice: ${notice}`,
+      `players known: ${this.players.length} (from the list or friends), ${this.manual.length} added by hand`,
+      `reads of Steam's players list, oldest first:`,
+      ...(this.scanNotes.length ? this.scanNotes.map((n) => `  ${describeScan(n)}`) : ["  none yet"]),
+    ].join("\n");
   }
 
   /** Friends in our match by their status line (see steam-ui.ts). A failed read keeps what was found before. */

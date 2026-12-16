@@ -14,7 +14,7 @@
 // default overlay is an ordinary see-through, click-through window kept on top of the game, which works
 // when CS2 runs in "Fullscreen Windowed" mode.
 
-import { app, BrowserWindow, globalShortcut, ipcMain, safeStorage, screen, shell, utilityProcess } from "electron";
+import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, safeStorage, screen, shell, utilityProcess } from "electron";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Hotkeys } from "../shared/hotkeys";
@@ -478,6 +478,7 @@ if (!app.requestSingleInstanceLock()) {
         applyHotkeys({ lobby: o.hotkey, detail: o.detailHotkey, cycle: o.cycleHotkey, previous: o.previousHotkey });
       }
     });
+    ipcMain.handle("diagnostics:copy", () => clipboard.writeText(controller.diagnostics()));
     ipcMain.handle("overlay:toggle", () => controller.toggleOverlay());
     ipcMain.handle("overlay:detail", () => controller.toggleDetail());
     ipcMain.handle("overlay:size", (_e, width: unknown, height: unknown) => fitOverlayWindow(width, height));
