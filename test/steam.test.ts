@@ -548,7 +548,23 @@ describe("SteamSource: a map Steam lists no players for, and players added by ha
     await hold(community, 20_000);
     expect(matches.at(-1)).toMatchObject({ map: "de_dust2", players: [], rosterUnavailable: false }); // too early to say
     await hold(community, 40_000);
-    expect(matches.at(-1)).toMatchObject({ players: [], rosterUnavailable: true });
+    expect(matches.at(-1)).toMatchObject({ players: [], rosterUnavailable: true, rosterGaveUp: false }); // "still looking"
+    src.stop();
+  });
+
+  it("gives up on a list only after a few minutes, and takes it back when Steam lists players after all", async () => {
+    let list: CoplayEntry[] = [];
+    const { src, hold, matches } = make(() => list);
+    src.start();
+    await hold(community, 60_000);
+    expect(matches.at(-1)).toMatchObject({ rosterUnavailable: true, rosterGaveUp: false });
+    await hold(community, 130_000); // 190 s into the map
+    expect(matches.at(-1)).toMatchObject({ rosterUnavailable: true, rosterGaveUp: true });
+
+    const t = Math.floor(Date.now() / 1000);
+    list = [1, 2, 3].map((n) => E(n, t - 5));
+    await hold(community, 10_000);
+    expect(matches.at(-1)).toMatchObject({ rosterUnavailable: false, rosterGaveUp: false });
     src.stop();
   });
 

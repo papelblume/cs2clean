@@ -145,7 +145,7 @@ Setup steps are in [docs/FINDING-FRIENDS.md](docs/FINDING-FRIENDS.md).
 
 ## Community servers and offline matches
 
-CS2 only tells Steam who is in a matchmaking match. On a community server or an offline match, CS2Clean can't find the players by itself, and after a short wait the window says **Community server or offline match: roster unavailable**.
+CS2 only tells Steam who is in a matchmaking match. On a community server or an offline match, CS2Clean can't find the players by itself, and after a short wait the window says **Steam hasn't listed this match's players yet**, and after a few minutes **Steam isn't listing this match's players**.
 
 You can still check anyone you spot, with or without a match. Paste their **SteamID64**, **SteamID2/3** (like `STEAM_0:1:123…` or `[U:1:…]`) or a **Steam or Leetify profile link** into *Check a player* in the desktop window.
 

@@ -67,7 +67,7 @@ interface AppState {
   leetify: { hasKey: boolean; reachable: boolean | null; fallback: { working: boolean | null; reason: string | null } };
   steam: { hasKey: boolean };
   notice: string | null;
-  game: { source: GameSourceKind; running: boolean; problem: string | null; hint: string | null; rosterUnavailable: boolean };
+  game: { source: GameSourceKind; running: boolean; problem: string | null; hint: string | null; rosterUnavailable: boolean; rosterGaveUp: boolean };
   match: { map: string | null; mode: string | null; phase: MatchPhase | null } | null;
   lobby: { rows: LobbyRow[]; updatedAt: string | null; error: string | null; cycle: number[] };
   overlay: { hotkey: string; detailHotkey: string; cycleHotkey: string; previousHotkey: string; mode: "overwolf" | "window" | "none"; visible: boolean; view: "lobby" | "detail" | "player"; focusSlot: number | null; siren: boolean };
@@ -287,7 +287,7 @@ Transparent, click-through window on top of CS2:
 
 Full-featured window for setup and monitoring:
 - API key cards: the Leetify key (checked with Leetify before it is saved) and the optional Steam Web API key
-- Lobby list with player details, and a note when Steam lists no players (community server or offline match)
+- Lobby list with player details, and a note when Steam lists no players: "still looking" at first, then (after 3 minutes) that it is normal on a community server or offline match
 - "Check a player" form (Steam source): add up to 5 players by SteamID64, SteamID2/3 or a Steam or Leetify profile link. They are added as "Unknown player" and named a moment later (`Controller.addPlayer` → `steam/player-name.ts`): from the Steam Web API's GetPlayerSummaries when a key is saved, else from Steam's mini-profile page; the mini-profile page also stands in when the API can't be reached or turns the key down, but not when the API answers that Steam has no such player. The name goes onto the row through `GameSource.setPlayerName`, which republishes the match. A player who is taken off the list meanwhile, or a controller that has stopped, just drops the name. Neither source knowing them leaves "Unknown player" (a row still shows Leetify's name for them).
 - Settings panel (the four hotkeys, siren toggle, test and ignore list, start with Windows, open Steam's friends list automatically, check for updates)
 - Leetify status indicator

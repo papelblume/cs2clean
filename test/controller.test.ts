@@ -1215,4 +1215,18 @@ describe("Controller", () => {
     expect(c.state.game.rosterUnavailable).toBe(false);
     c.stop();
   });
+
+  it("passes on that the source has given up on the players list, and takes it back", async () => {
+    const src = new FakeSource();
+    const { c } = setup({}, src);
+    c.start();
+    expect(c.state.game.rosterGaveUp).toBe(false);
+    src.send({ players: [], rosterUnavailable: true });
+    expect(c.state.game).toMatchObject({ rosterUnavailable: true, rosterGaveUp: false });
+    src.send({ players: [], rosterUnavailable: true, rosterGaveUp: true });
+    expect(c.state.game).toMatchObject({ rosterUnavailable: true, rosterGaveUp: true });
+    src.send({ players: [] });
+    expect(c.state.game).toMatchObject({ rosterUnavailable: false, rosterGaveUp: false });
+    c.stop();
+  });
 });

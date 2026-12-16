@@ -206,8 +206,18 @@ function MatchCard({ s }: { s: AppState }) {
       {s.game.problem && <p className="problem small">{s.game.problem}</p>}
       {s.game.rosterUnavailable && (
         <p className="notice small">
-          <strong>Community server or offline match: roster unavailable.</strong> Steam doesn't list the players of
-          these, so CS2Clean can't find them by itself. Add the players you want to check below.
+          {s.game.rosterGaveUp ? (
+            <>
+              <strong>Steam isn't listing this match's players.</strong> On a community server or an offline match that
+              is normal: CS2 only tells Steam about matchmaking matches, so CS2Clean can't find the players by itself.
+              Add the players you want to check below.
+            </>
+          ) : (
+            <>
+              <strong>Steam hasn't listed this match's players yet.</strong> Still looking. On a community server or an
+              offline match it never will: add the players you want to check below.
+            </>
+          )}
         </p>
       )}
       {rows.length > 0 ? (

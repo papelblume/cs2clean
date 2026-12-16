@@ -127,8 +127,9 @@ function simulated(): Bridge {
     notice: null,
     game: {
       source: "steam",
-      running: inGame || screen === "waiting" || screen === "community",
-      rosterUnavailable: screen === "community",
+      running: inGame || screen === "waiting" || screen === "community" || screen === "late",
+      rosterUnavailable: screen === "community" || screen === "late", // ?screen=late: Steam hasn't listed the players yet
+      rosterGaveUp: screen === "community",
       problem: screen === "problem"
         ? "Steam isn't running (or isn't signed in). Start Steam and try again."
         : null,

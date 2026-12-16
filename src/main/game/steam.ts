@@ -77,6 +77,9 @@ const MAX_PROFILE_LOOKUPS = 12; // friends whose mini-profile is read per scan
 // this many good reads of the list, with nobody listed, is not a match Steam knows about (see rosterUnavailable).
 const ROSTER_GRACE_MS = 45_000;
 const ROSTER_MIN_SCANS = 3;
+// A Premier player reported the notice in most of their matches, so "nobody listed after 45 s" can't be taken for
+// "community server": the window says "still looking" until the map has been up this long (rosterGaveUp).
+const ROSTER_GIVE_UP_MS = 180_000;
 
 export class SteamSource extends GameSource {
   readonly kind = "steam" as const;
@@ -264,6 +267,11 @@ export class SteamSource extends GameSource {
   private get rosterUnavailable(): boolean {
     return this.gsiLive && !!this.game?.map && this.mapSince != null && !this.listed
       && this.now - this.mapSince >= ROSTER_GRACE_MS && this.scansInMap >= ROSTER_MIN_SCANS;
+  }
+
+  /** rosterUnavailable for ROSTER_GIVE_UP_MS now: only then does the window blame the server and stop saying "still looking". */
+  private get rosterGaveUp(): boolean {
+    return this.rosterUnavailable && this.mapSince != null && this.now - this.mapSince >= ROSTER_GIVE_UP_MS;
   }
 
   /**
@@ -596,7 +604,7 @@ export class SteamSource extends GameSource {
   protected currentMatch(): MatchState {
     const localSteamId = this.game?.localSteamId ?? this.deps.localSteamId?.() ?? null;
     const roster = this.roster;
-    const base = { map: this.game?.map ?? null, mode: this.game?.mode ?? null, phase: this.game?.phase ?? null, localSteamId, rosterUnavailable: this.rosterUnavailable };
+    const base = { map: this.game?.map ?? null, mode: this.game?.mode ?? null, phase: this.game?.phase ?? null, localSteamId, rosterUnavailable: this.rosterUnavailable, rosterGaveUp: this.rosterGaveUp };
     // In a match: in a map by the game's own word, or Steam named players for the one it may be in.
     const inMatch = this.inMap && (roster.length > 0 || this.gsiLive);
     const me: RosterPlayer = { slot: 0, name: this.localName ?? "You", steamId: localSteamId, side: null, isLocal: true };

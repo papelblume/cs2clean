@@ -40,6 +40,8 @@ export interface MatchState {
    * match, which don't report their players to Steam. Set by the Steam source only; manual players don't change it.
    */
   rosterUnavailable?: boolean;
+  /** rosterUnavailable, and for a few minutes now: no longer "Steam may still be filling its list". */
+  rosterGaveUp?: boolean;
 }
 
 /** "skipped": beyond the first players of a big lobby, which are the only ones looked up (see main/lobby.ts). */
@@ -159,6 +161,8 @@ export interface AppState {
     hint: string | null;
     /** In a map, but Steam has no players list for it (community server or offline match); see MatchState. */
     rosterUnavailable: boolean;
+    /** rosterUnavailable for a few minutes: the window stops saying Steam may still list the players. */
+    rosterGaveUp: boolean;
   };
   match: { map: string | null; mode: string | null; phase: MatchPhase | null } | null;
   lobby: {

@@ -73,7 +73,7 @@ npm run dev:ui
 ```
 
 Then open `http://localhost:5173` with query params:
-- `?screen=lobby|detail|player|nokey|waiting|community|problem|hint` — which screen to show (default: lobby)
+- `?screen=lobby|detail|player|nokey|waiting|late|community|problem|hint` — which screen to show (default: lobby)
 - `?fallback=off` — preview the window with the csst.at fallback unavailable
 
 ## Debug scripts
