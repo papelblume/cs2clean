@@ -19,7 +19,7 @@ import {
 
 const ID = (n: number) => String(76561198000000000n + BigInt(n));
 
-/** The part of csst.at's answer the parser needs: a couple of stats for this player. */
+/** The part of csst.at's profile page the parser needs: a couple of stats for this player. */
 const page = (id: string) =>
   `<span id="leetify-extra-meta-${id}" hidden></span>\n` +
   `<p id="leetify-aim-${id}" hx-swap-oob="true" class="text-white">41.3</p>\n` +
@@ -34,7 +34,7 @@ let handler: (req: IncomingMessage, res: ServerResponse, id: string) => void = (
 beforeAll(async () => {
   server = createServer((req, res) => {
     requests.push(req);
-    const id = /^\/(\d{17})\/leetify-extra$/.exec(req.url ?? "")?.[1] ?? "";
+    const id = /^\/profile\/(\d{17})$/.exec(req.url ?? "")?.[1] ?? "";
     handler(req, res, id);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -134,7 +134,7 @@ describe("scrapeCsstAtProfiles", () => {
     expect(requests).toHaveLength(0);
   });
 
-  it("asks the way csst.at's own page does, and parses the answer", async () => {
+  it("opens the player's profile page the way a browser does, and parses it", async () => {
     const r = await scrapeCsstAtProfiles([ID(1)], 0);
     expect(r.status).toEqual(CSST_READY);
     expect(r.profiles.get(ID(1))).toMatchObject({ steam64_id: ID(1), source: "csst.at", total_matches: 30, rating: { aim: 41.3 } });
@@ -142,12 +142,11 @@ describe("scrapeCsstAtProfiles", () => {
     expect(requests).toHaveLength(1);
     const req = requests[0];
     expect(req.method).toBe("GET");
-    expect(req.url).toBe(`/${ID(1)}/leetify-extra`);
-    expect(req.headers["hx-request"]).toBe("true");
-    expect(req.headers["hx-trigger"]).toBe(`leetify-extra-meta-${ID(1)}`);
-    expect(req.headers["hx-target"]).toBe(`leetify-extra-meta-${ID(1)}`);
-    expect(req.headers["hx-current-url"]).toBe(`${origin}/profile/${ID(1)}`);
-    expect(req.headers.referer).toBe(`${origin}/profile/${ID(1)}`);
+    expect(req.url).toBe(`/profile/${ID(1)}`);
+    // A page navigation, not an htmx call: csst.at stopped answering those (HTTP 403) in December 2026.
+    expect(req.headers["hx-request"]).toBeUndefined();
+    expect(req.headers["sec-fetch-mode"]).toBe("navigate");
+    expect(req.headers.accept).toMatch(/^text\/html/);
     // No cookie is needed: csst.at only checks the connection looks like Chrome's.
     expect(req.headers.cookie).toBeUndefined();
     // The impersonated browser's own headers come with it.
@@ -157,7 +156,7 @@ describe("scrapeCsstAtProfiles", () => {
   it("looks players up one after the other, in order", async () => {
     const r = await scrapeCsstAtProfiles([ID(1), ID(2), ID(3)], 0);
     expect([...r.profiles.keys()]).toEqual([ID(1), ID(2), ID(3)]);
-    expect(requests.map((q) => q.url)).toEqual([ID(1), ID(2), ID(3)].map((id) => `/${id}/leetify-extra`));
+    expect(requests.map((q) => q.url)).toEqual([ID(1), ID(2), ID(3)].map((id) => `/profile/${id}`));
   });
 
   it("pauses between players, not after the last one", async () => {
@@ -169,15 +168,47 @@ describe("scrapeCsstAtProfiles", () => {
     expect(Date.now() - t1).toBeLessThan(2000);
   });
 
-  it("treats a 404, and an answer with nothing in it, as csst.at having no data: no profile, no failure", async () => {
+  it("treats a 404, a Leetify section with no stats and a profile page without one as csst.at having no data: no profile, no failure", async () => {
     handler = (_req, res, id) => {
       if (id === ID(1)) return void res.writeHead(404).end("not found");
-      res.writeHead(200).end("<div>no stats here</div>");
+      if (id === ID(2)) return void res.writeHead(200).end(`<div class="profile-slot" data-slot="leetify"><p id="leetify-name-${id}">${id}</p></div>`);
+      res.writeHead(200).end(`<main><div class="profile-slot" data-slot="faceit"></div></main>`);
     };
-    const r = await scrapeCsstAtProfiles([ID(1), ID(2)], 0);
+    const r = await scrapeCsstAtProfiles([ID(1), ID(2), ID(3)], 0);
     expect(r.profiles.size).toBe(0);
     expect(r.status).toEqual(CSST_READY);
     expect(r.failed?.size ?? 0).toBe(0);
+  });
+
+  it("says csst.at changed when every answer is a page it can't find a profile in, instead of \"no data\"", async () => {
+    handler = (_req, res) => void res.writeHead(200).end(`<html><title>csst.at</title><body><div id="app" hx-get="/ui/profile-data"></div></body></html>`);
+    const r = await scrapeCsstAtProfiles([ID(1), ID(2)], 0);
+    expect(r.profiles.size).toBe(0);
+    expect(r.status).toMatchObject({ state: "unavailable", problem: "layout" });
+    expect(r.status.reason).toContain("Leetify section");
+    // The log says what the page looks like, which is where to look for the new way to ask.
+    expect(r.status.detail).toContain('title "csst.at"');
+    expect(r.status.detail).toContain("loads: /ui/profile-data");
+    expect(requests).toHaveLength(2); // one player's page is no proof about the next one's: both were asked
+  });
+
+  it("keeps asking after a page it can't read, and marks that player to be asked again", async () => {
+    handler = (_req, res, id) => {
+      if (id === ID(1)) return void res.writeHead(200).end("<html><title>oops</title></html>");
+      res.writeHead(200).end(page(id));
+    };
+    const r = await scrapeCsstAtProfiles([ID(1), ID(2)], 0);
+    expect([...r.profiles.keys()]).toEqual([ID(2)]);
+    expect(r.status).toEqual(CSST_READY);
+    expect(r.failed!.get(ID(1))).toContain("Leetify section");
+  });
+
+  it("reads the real profile page layout end to end", async () => {
+    const fixture = readFileSync(join(__dirname, "..", "fixtures", "csst-profile-page.html"), "utf8");
+    handler = (_req, res, id) => void res.writeHead(200).end(fixture.replaceAll("76561198000000001", id));
+    const r = await scrapeCsstAtProfiles([ID(7)], 0);
+    expect(r.status).toEqual(CSST_READY);
+    expect(r.profiles.get(ID(7))).toMatchObject({ total_matches: 30, rating: { aim: 95.8 }, stats: { preaim: 5.2, reaction_time_ms: 402 } });
   });
 
   it("reports the players csst.at failed for while it answered for others, and the fallback stays ready", async () => {

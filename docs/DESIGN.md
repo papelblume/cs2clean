@@ -183,9 +183,13 @@ ordinary HTTP clients by their TLS and HTTP/2 handshake. [wreq-js](https://githu
 client with Node bindings) sends the handshake, header order and defaults of a real Chrome (the `chrome_142` profile), and
 that alone is enough: no browser, no `cf_clearance` cookie, no helper process. It runs in the main process.
 
-- The request is the one csst.at's own page makes: `GET /<steamid>/leetify-extra` with the HTMX headers (`HX-Request`,
-  `HX-Trigger`, `HX-Target`, `HX-Current-URL`) and the profile page as `Referer`. The answer is HTML for
-  `parseCsstAtHtml()`.
+- The request is the one a browser makes to open the player's profile page: `GET /profile/<steamid>`, with no headers of
+  our own (the impersonated Chrome sends a page navigation). The Leetify stats are in that page, and `parseCsstAtHtml()`
+  reads them. Until December 2026 csst.at loaded them with a second request, `GET /<steamid>/leetify-extra` (HTMX), and
+  then stopped answering it (HTTP 403).
+- If csst.at changes again, `npm run probe:csst -- <steamid> [--save page.html]` opens the page the way the app does and
+  says what it holds (the Leetify section, the elements the parser reads, the addresses the page loads things from) and
+  what the app's own code makes of it.
 - Players are asked one after the other with a pause between them (`SCRAPE_DELAY_MS`): csst.at is a website, not an API.
 - wreq-js is a normal dependency. Its native library comes as a per-platform npm package (`@wreq-js/binding-<platform>`)
   and uses N-API, whose ABI is stable across Node versions, so nothing is rebuilt for Electron. `package.json` lists
@@ -196,11 +200,13 @@ that alone is enough: no browser, no `cf_clearance` cookie, no helper process. I
   `BROWSER` in `csst-scrape.ts` is the one line to change; `getProfiles()` lists what wreq-js offers.
 
 **Failures are never silent.** Every way the fallback can break ends as a `CsstStatus` with a problem kind
-(`native-load`, `site-unreachable`, `blocked`, `timeout`, `crashed`), a reason in plain words, and the raw error text. It
+(`native-load`, `site-unreachable`, `blocked`, `timeout`, `layout`, `crashed`), a reason in plain words, and the raw error text. It
 is logged to the console and to `csst.log` in the data folder (the console is invisible in a packaged app), and the
 desktop window shows "csst.at fallback unavailable" with the reason. A player the fallback couldn't check gets a note
 saying so, not "profile isn't public". `blocked` is csst.at turning the request away (a Cloudflare check, HTTP 429, 403 or
-503); `classifyHttp()` and `classifyRequestError()` map what actually happened to the kinds. Problems that can clear up by
+503); `classifyHttp()` and `classifyRequestError()` map what actually happened to the kinds. `layout` is csst.at answering
+with a page that has no Leetify section and isn't a profile page either (`csstPageKind()`): the site was redesigned, and the
+parser must not take that for "csst.at has no data on this player". Problems that can clear up by
 themselves (`site-unreachable`, `blocked`, `timeout`) are asked again later; the others are not. When the whole site is the
 problem, the remaining players of that lookup are not asked: the next request would only get the same answer.
 
@@ -210,7 +216,7 @@ which covers the `asarUnpack` entries, the platform's native package and Electro
 
 ### csst.at HTML parser (`src/main/csst-parse.ts`)
 
-Pure JS function that parses csst.at's HTMX HTML response into a `LeetifyProfile`. No native or Electron dependencies —
+Pure JS function that parses csst.at's Leetify HTML (the Leetify section of the profile page; the old HTMX fragment has the same elements) into a `LeetifyProfile`. No native or Electron dependencies —
 its caller is `csst-scrape.ts`, which re-exports it. Extracts aim, utility,
 rating, preaim, reaction time, headshot kills (csst.at's "HS kills", the share of kills that were headshots: not the
 API's headshot accuracy, so it goes into `stats.headshot_kill_percentage` and is scored on its own range),
@@ -218,11 +224,14 @@ spray accuracy, counter-strafing ratio, and total games from the HTML by matchin
 The accuracy element's tooltip (`Spotted enemy: 29.9% / Head: 15.6%`) gives `stats.accuracy_enemy_spotted` and `stats.accuracy_head`,
 found by label; the win rate (`leetify-winrate-…`, "43%") becomes the 0-1 fraction `PlayerMetrics.winrate` is. With them the card shows "Headshot accuracy" (headshot kills only when there is no accuracy) and the reputation can
 use head accuracy, spotted accuracy and the "moving" check for csst.at players too.
-It reads each element's visible text only (tags and their attributes dropped, nested elements of the same name skipped) and takes
-the last number in it. That matters because csst.at wraps aim, preaim and time to damage in a "compare with pros" button that holds an
+It reads each element's visible text only (tags and their attributes dropped, nested elements of the same name skipped, and
+everything from the pro comparison on: aim, preaim and time to damage also hold a "Beats 33/33 pros" line and a gauge) and takes
+the last number in it. The number of matches has no element on the profile page: it comes from the pro data's `"games":30`. That matters because csst.at wraps aim, preaim and time to damage in a "compare with pros" button that holds an
 icon (`stroke-width="1.75"`) and a `data-pro-distribution` attribute full of numbers; reading those as stats gave 1.75 for all three.
-`fixtures/csst-leetify-extra.html` is a copy of a real answer (the pro lists in those attributes cut short): drop a fresh one in when
-csst.at changes its markup and run `test/csst-parse.test.ts`.
+`fixtures/csst-profile-page.html` is the Leetify section of a real profile page (a made-up Steam ID, the pro lists in those
+attributes cut short; `test/csst-parse-profile-page.test.ts`), and `fixtures/csst-leetify-extra.html` a copy of an answer of the old
+fragment: when csst.at changes its markup, save the page with `npm run probe:csst -- <steamid> --save page.html`, cut it down the same
+way and run the tests.
 The profile is marked `source: "csst.at"`: csst.at shows at most the last 30 matches, so assess.ts counts 30 matches there
 as a full sample (50 for the API). csst.at sends no positioning rating, so the reputation's `lopsided` signal compares the
 aim rating with utility alone (against a range moved up by 5 points, because one rating varies more than the mean of two).

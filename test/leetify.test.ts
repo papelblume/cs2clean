@@ -259,7 +259,7 @@ describe("lookupLobby", () => {
       expect(out[0].recheckAfterMs).toBe(5 * 60_000); // but not for the cache's six hours either: a fix made meanwhile is noticed
     });
 
-    it.each<CsstProblem>(["crashed", "native-load"])(
+    it.each<CsstProblem>(["crashed", "native-load", "layout"])(
       "settles the answer but looks again in five minutes when the fallback broke without saying why (%s)", async (problem) => {
         const sc = scraper({}, broken(problem, "stopped unexpectedly"));
         const out = await lookupLobby(new LeetifyClient("k", fake({}).fetchImpl), [ID(1)], { scrape: sc.scrape });

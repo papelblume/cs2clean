@@ -5,8 +5,10 @@
 // Node bindings) sends requests with the TLS and HTTP/2 handshake of a real Chrome, which is all csst.at asks for:
 // no browser, no cookie and no helper process. It runs inside the app, in the main process.
 //
-// The request is the one csst.at's own page makes (an HTMX call: GET /<steamid>/leetify-extra with the HX-* headers).
-// The answer is HTML that parseCsstAtHtml() turns into a LeetifyProfile.
+// The request is the one a browser makes to open the player's profile page: GET /profile/<steamid>, which Chrome
+// sends as a page navigation. The Leetify stats are in that page (csst.at used to load them with a second request,
+// GET /<steamid>/leetify-extra, and stopped answering it in December 2026). parseCsstAtHtml() turns the page into a
+// LeetifyProfile.
 //
 // Nothing here may fail silently. Every way the fallback can break ends as a CsstStatus with a problem kind and a
 // reason in plain words. It is logged (console, and csst.log in the app's data folder) and handed back to the
@@ -20,7 +22,7 @@ import { appendFileSync, existsSync, mkdirSync, renameSync, statSync } from "fs"
 import { tmpdir } from "os";
 import { join } from "path";
 import type * as Wreq from "wreq-js";
-import { parseCsstAtHtml } from "./csst-parse";
+import { csstPageKind, parseCsstAtHtml } from "./csst-parse";
 import type { LeetifyProfile } from "./leetify";
 import { debug, warn } from "./logger";
 
@@ -36,6 +38,8 @@ export type CsstProblem =
   /** csst.at turned the request away: a Cloudflare browser check, a rate limit (429), or a plain refusal (403, 503). */
   | "blocked"
   | "timeout"
+  /** csst.at answered with a page the app can't find a Leetify section in: the site was redesigned and the parser is out of date. */
+  | "layout"
   /** A bug here. */
   | "crashed";
 
@@ -254,31 +258,50 @@ export const SCRAPE_DELAY_MS = 4000;
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
+/** A player's profile page on csst.at. */
+export const csstProfileUrl = (steamId: string): string => `${origin()}/profile/${steamId}`;
+
+/**
+ * For the log when a page isn't one the app knows: how big it is, its title, and the addresses it loads things from
+ * (htmx, server-sent events, WebSockets), which is where csst.at's stats would come from if not from the page itself.
+ */
+export function pageHints(html: string): string {
+  const title = /<title[^>]*>([^<]*)<\/title>/i.exec(html)?.[1]?.trim().slice(0, 100);
+  const urls = [...new Set([...html.matchAll(/\b(?:hx-get|hx-post|sse-connect|ws-connect)="([^"]{1,120})"/g)].map((m) => m[1]))].slice(0, 5);
+  return [
+    `${html.length} bytes`,
+    title ? `title "${title}"` : "no title",
+    urls.length ? `loads: ${urls.join(", ")}` : "loads nothing through htmx, sse or ws",
+  ].join("; ");
+}
+
 /** What one player's request came to: a profile, nothing (csst.at has no data on them), or a failure. */
 type PlayerResult = { profile: LeetifyProfile | null; failure?: undefined } | { profile?: undefined; failure: Failure };
 
 async function fetchProfile(w: WreqModule, steamId: string): Promise<PlayerResult> {
-  const base = origin();
-  const profileUrl = `${base}/profile/${steamId}`;
-  const elementId = `leetify-extra-meta-${steamId}`;
   try {
     debug("csst", "Fetching", steamId);
-    const res = await w.fetch(`${base}/${steamId}/leetify-extra`, {
-      browser: BROWSER,
-      timeout: REQUEST_TIMEOUT_MS,
-      headers: {
-        "HX-Request": "true",
-        "HX-Trigger": elementId,
-        "HX-Target": elementId,
-        "HX-Current-URL": profileUrl,
-        Referer: profileUrl,
-      },
-    });
+    // No headers of our own: the impersonated Chrome sends what it sends when a person opens the page.
+    const res = await w.fetch(csstProfileUrl(steamId), { browser: BROWSER, timeout: REQUEST_TIMEOUT_MS });
     debug("csst", steamId, "→ status", res.status);
     if (res.status === 200) {
-      const profile = parseCsstAtHtml(await res.text(), steamId);
+      const html = await res.text();
+      const profile = parseCsstAtHtml(html, steamId);
       debug("csst", steamId, "→ parsed:", profile ? "profile" : "null");
-      return { profile };
+      if (profile) return { profile };
+      // No stats in it. A page that has a Leetify section (or is a profile page without one) means csst.at has no data
+      // on this player. Any other page means the site changed under us: that must not pass for "no data".
+      const kind = csstPageKind(html, steamId);
+      debug("csst", steamId, "→ no stats; the page is:", kind);
+      if (kind !== "other") return { profile: null };
+      return {
+        failure: {
+          problem: "layout",
+          message: "csst.at's profile page has no Leetify section the app can read (csst.at may have changed its site).",
+          siteWide: false,
+          detail: pageHints(html),
+        },
+      };
     }
     // Read the body of an answer we can't use (it also releases the connection): a Cloudflare page says so there.
     const body = await res.text().catch(() => "");
