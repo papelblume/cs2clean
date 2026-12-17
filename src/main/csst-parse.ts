@@ -1,4 +1,6 @@
-// Parses the csst.at HTMX answer for one player into a LeetifyProfile.
+// Parses csst.at's Leetify stats for one player into a LeetifyProfile. The input is HTML with elements whose ids are
+// `leetify-<stat>-<steamid>`: the Leetify section of the profile page (csst.at's layout since December 2026), or the
+// HTMX fragment `GET /<steamid>/leetify-extra` used to answer with (the same elements).
 //
 // Pure JS with no native or Electron dependencies, so it is easy to test on its own: keep it free of imports other
 // than types.
@@ -31,17 +33,42 @@ function innerHtmlOf(html: string, id: string): string | null {
 }
 
 /**
+ * Where csst.at's pro comparison starts inside the element of a stat that has one (aim, preaim, time to damage): a
+ * "Beats 33/33 pros" line and a gauge of ticks, which follow the value and are numbers too.
+ */
+const PRO_COMPARISON = new RegExp(`<span${TAG_BODY}\\bclass="[^"]*\\b(?:leetify-pro__standing|pro-gauge)\\b`);
+
+/**
  * The visible text of the element with this id: its tags and their attributes are dropped, so a number that is markup
  * rather than a stat is never read as one (csst.at wraps some stats in a "compare with pros" button that holds an icon
- * with `stroke-width="1.75"` and a data-pro-distribution attribute full of numbers).
+ * with `stroke-width="1.75"` and a data-pro-distribution attribute full of numbers), and so is everything from the pro
+ * comparison on ("Beats 33/33 pros" made preaim and time to damage read as 33).
  */
 function textOf(html: string, id: string): string | null {
-  const inner = innerHtmlOf(html, id);
-  return inner === null ? null : inner.replace(new RegExp(`<${TAG_BODY}>`, "g"), " ").replace(/\s+/g, " ").trim();
+  let inner = innerHtmlOf(html, id);
+  if (inner === null) return null;
+  const comparison = inner.search(PRO_COMPARISON);
+  if (comparison !== -1) inner = inner.slice(0, comparison);
+  return inner.replace(new RegExp(`<${TAG_BODY}>`, "g"), " ").replace(/\s+/g, " ").trim();
+}
+
+export type CsstPageKind =
+  /** Has csst.at's Leetify section (or the old fragment's elements) for this player: stats, or a note that there are none. */
+  | "leetify"
+  /** A csst.at profile page that has no Leetify section. */
+  | "profile"
+  /** Neither: an error page, a Cloudflare page, or a layout this parser has never seen. */
+  | "other";
+
+/** What kind of page this is, to tell "csst.at has no Leetify data on this player" from "csst.at changed its layout". */
+export function csstPageKind(html: string, steamId: string): CsstPageKind {
+  if (new RegExp(`\\bid="(?:section-leetify|leetify-[a-z-]+)-${escapeRegExp(steamId)}"|\\bdata-slot="leetify"`).test(html)) return "leetify";
+  if (/\bdata-slot="|\bclass="[^"]*\bprofile-slot\b/.test(html)) return "profile";
+  return "other";
 }
 
 /**
- * Parse csst.at HTMX HTML response into a LeetifyProfile.
+ * Parse csst.at's Leetify HTML (profile page, or HTMX fragment) into a LeetifyProfile.
  * Pure JS function — no native dependencies, works in any Node version.
  */
 export function parseCsstAtHtml(html: string, steamId: string): LeetifyProfile | null {
@@ -73,7 +100,15 @@ export function parseCsstAtHtml(html: string, steamId: string): LeetifyProfile |
 
   const getGames = (): number | null => {
     const n = parseInt(textFor("games") ?? "", 10);
-    return Number.isFinite(n) ? n : null;
+    if (Number.isFinite(n)) return n;
+    // The page has no element for it since December 2026; the pro comparison's data says how many matches the stats are
+    // from (`"games":30`, quotes escaped as &quot; in the attribute).
+    for (const key of ["aim", "preaim", "reaction-time"]) {
+      const inner = innerHtmlOf(html, `leetify-${key}-${steamId}`);
+      const m = inner && /(?:&quot;|&#34;|")games(?:&quot;|&#34;|")\s*:\s*(\d+)/.exec(inner);
+      if (m) return parseInt(m[1], 10);
+    }
+    return null;
   };
 
   const aim = getValue("aim");
