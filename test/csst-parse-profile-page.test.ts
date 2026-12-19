@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { csstPageKind, parseCsstAtHtml } from "../src/main/csst-parse";
+import { csstLeetifyLoading, csstPageKind, parseCsstAtHtml } from "../src/main/csst-parse";
 
 const ID = "76561198000000001";
 
@@ -67,5 +67,22 @@ describe("csstPageKind", () => {
 
   it("doesn't take another player's section for this player's", () => {
     expect(csstPageKind(`<div id="section-leetify-76561198000000002"></div>`, ID)).toBe("other");
+  });
+});
+
+describe("csstLeetifyLoading (csst.at's page before it has Leetify's stats for the player)", () => {
+  const skeleton = `<div class="profile-slot" data-slot="leetify"><div id="section-leetify-${ID}" hx-get="/${ID}/leetify" hx-trigger="load"></div></div>`;
+
+  it("is true for the skeleton, whose section is filled in by GET /<steamid>/leetify", () => {
+    expect(csstLeetifyLoading(skeleton, ID)).toBe(true);
+    expect(csstLeetifyLoading(skeleton.replace(`/leetify"`, `/leetify?lang=en"`), ID)).toBe(true);
+    expect(parseCsstAtHtml(skeleton, ID)).toBeNull();
+    expect(csstPageKind(skeleton, ID)).toBe("leetify");
+  });
+
+  it("is false for the page with the stats, other loaders, and another player's loader", () => {
+    expect(csstLeetifyLoading(PAGE, ID)).toBe(false);
+    expect(csstLeetifyLoading(`<div hx-get="/${ID}/leetify-matches"></div><div hx-get="/${ID}/leetify-extra"></div>`, ID)).toBe(false);
+    expect(csstLeetifyLoading(skeleton, "76561198000000002")).toBe(false);
   });
 });

@@ -22,7 +22,7 @@ import { appendFileSync, existsSync, mkdirSync, renameSync, statSync } from "fs"
 import { tmpdir } from "os";
 import { join } from "path";
 import type * as Wreq from "wreq-js";
-import { csstPageKind, parseCsstAtHtml } from "./csst-parse";
+import { csstLeetifyLoading, csstPageKind, parseCsstAtHtml } from "./csst-parse";
 import type { LeetifyProfile } from "./leetify";
 import { debug, warn } from "./logger";
 
@@ -255,6 +255,16 @@ export function checkCsst(): CsstStatus {
 
 /** The pause between one player's request to csst.at and the next, in ms. csst.at is a website, not an API: go easy on it. */
 export const SCRAPE_DELAY_MS = 4000;
+/**
+ * csst.at fetches a player's Leetify stats when the profile is first asked for, so the first answer can be a skeleton
+ * without them (a probe saw 322 KB, then 643 KB with the stats a moment later). Ask the players it hadn't loaded again
+ * after this long, up to LOADING_RETRIES times.
+ */
+const LOADING_RETRY_MS = 10_000;
+const LOADING_RETRIES = 2;
+/** After this many lookups that ended with the stats still not loaded, a player counts as one csst.at has no data on. */
+const LOADING_GIVE_UP_ROUNDS = 2;
+const loadingRounds = new Map<string, number>();
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -275,8 +285,17 @@ export function pageHints(html: string): string {
   ].join("; ");
 }
 
+/** The element of a skeleton page that loads the Leetify section: where to see how (and when) csst.at fills it in. */
+export function loaderHint(html: string, steamId: string): string {
+  const tag = new RegExp(`<[a-z][^>]*\\bhx-get="/${steamId}/leetify(?:\\?[^"]*)?"[^>]*>`, "i").exec(html)?.[0];
+  return tag ? tag.replace(/\s+/g, " ").slice(0, 300) : "no loader element found";
+}
+
 /** What one player's request came to: a profile, nothing (csst.at has no data on them), or a failure. */
-type PlayerResult = { profile: LeetifyProfile | null; failure?: undefined } | { profile?: undefined; failure: Failure };
+type PlayerResult =
+  /** `loading`: csst.at hadn't fetched this player's Leetify stats yet, so there is no answer (see csstLeetifyLoading). */
+  | { profile: LeetifyProfile | null; loading?: boolean; failure?: undefined }
+  | { profile?: undefined; loading?: undefined; failure: Failure };
 
 async function fetchProfile(w: WreqModule, steamId: string): Promise<PlayerResult> {
   try {
@@ -293,7 +312,11 @@ async function fetchProfile(w: WreqModule, steamId: string): Promise<PlayerResul
       // on this player. Any other page means the site changed under us: that must not pass for "no data".
       const kind = csstPageKind(html, steamId);
       debug("csst", steamId, "→ no stats; the page is:", kind);
-      if (kind !== "other") return { profile: null };
+      if (kind !== "other") {
+        if (!csstLeetifyLoading(html, steamId)) return { profile: null };
+        debug("csst", steamId, "→ csst.at hasn't loaded the stats yet:", loaderHint(html, steamId));
+        return { profile: null, loading: true };
+      }
       return {
         failure: {
           problem: "layout",
@@ -318,7 +341,7 @@ async function fetchProfile(w: WreqModule, steamId: string): Promise<PlayerResul
  * Fetches the given players from csst.at, one at a time with `delayMs` between two players. Always resolves:
  * `profiles` holds the players it found, `status` says whether the fallback itself worked, and when it didn't, why.
  */
-export async function scrapeCsstAtProfiles(steamIds: string[], delayMs = SCRAPE_DELAY_MS): Promise<CsstScrape> {
+export async function scrapeCsstAtProfiles(steamIds: string[], delayMs = SCRAPE_DELAY_MS, loadingWaitMs = LOADING_RETRY_MS): Promise<CsstScrape> {
   const profiles = new Map<string, LeetifyProfile>();
   if (steamIds.length === 0) return { profiles, status: CSST_READY };
   try {
@@ -326,22 +349,42 @@ export async function scrapeCsstAtProfiles(steamIds: string[], delayMs = SCRAPE_
     if ("status" in loaded) return { profiles, status: loaded.status };
 
     const failures = new Map<string, Failure>();
+    const notLoaded = new Map<string, string>();
     let siteDown: Failure | null = null;
-    for (let i = 0; i < steamIds.length; i++) {
-      const id = steamIds[i];
-      // The site has turned us away (or isn't there): the next player would get the same answer. Don't keep knocking.
-      if (siteDown) {
-        failures.set(id, siteDown);
-        continue;
+    let pending = steamIds;
+    for (let round = 0; round <= LOADING_RETRIES && pending.length > 0; round++) {
+      if (round > 0) await sleep(loadingWaitMs);
+      const stillLoading: string[] = [];
+      for (let i = 0; i < pending.length; i++) {
+        const id = pending[i];
+        // The site has turned us away (or isn't there): the next player would get the same answer. Don't keep knocking.
+        if (siteDown) {
+          failures.set(id, siteDown);
+          continue;
+        }
+        const r = await fetchProfile(loaded.w, id);
+        if (r.failure) {
+          failures.set(id, r.failure);
+          if (r.failure.siteWide) siteDown = r.failure;
+        } else if (r.profile) {
+          profiles.set(id, r.profile);
+          loadingRounds.delete(id);
+        } else if (r.loading) {
+          stillLoading.push(id);
+        }
+        if (i < pending.length - 1 && delayMs > 0 && !siteDown) await sleep(delayMs);
       }
-      const r = await fetchProfile(loaded.w, id);
-      if (r.failure) {
-        failures.set(id, r.failure);
-        if (r.failure.siteWide) siteDown = r.failure;
-      } else if (r.profile) {
-        profiles.set(id, r.profile);
+      pending = stillLoading;
+    }
+    // Still without stats after asking again: not "no data" yet, so the lobby asks again later. A player csst.at never
+    // fills in (no Leetify data, a private profile) is settled as no data after LOADING_GIVE_UP_ROUNDS such lookups.
+    for (const id of pending) {
+      const rounds = (loadingRounds.get(id) ?? 0) + 1;
+      if (rounds >= LOADING_GIVE_UP_ROUNDS) loadingRounds.delete(id);
+      else {
+        loadingRounds.set(id, rounds);
+        notLoaded.set(id, "csst.at hasn't loaded this player's Leetify stats yet");
       }
-      if (i < steamIds.length - 1 && delayMs > 0 && !siteDown) await sleep(delayMs);
     }
     debug("csst", "Parsed", profiles.size, "of", steamIds.length, "profiles");
 
@@ -352,7 +395,9 @@ export async function scrapeCsstAtProfiles(steamIds: string[], delayMs = SCRAPE_
       return { profiles, status: reported(unavailable(f.problem, f.message, detail || null)) };
     }
     // Some players failed while others got through: the fallback works, but those players have no answer yet.
-    return { profiles, status: reported(CSST_READY), failed: new Map([...failures].map(([id, f]) => [id, f.message])) };
+    const failed = new Map([...failures].map(([id, f]): [string, string] => [id, f.message]));
+    for (const [id, why] of notLoaded) failed.set(id, why);
+    return { profiles, status: reported(CSST_READY), ...(failed.size > 0 ? { failed } : {}) };
   } catch (e) {
     return { profiles, status: unexpectedCsstFailure(e) };
   }

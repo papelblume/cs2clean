@@ -203,6 +203,41 @@ describe("scrapeCsstAtProfiles", () => {
     expect(r.failed!.get(ID(1))).toContain("Leetify section");
   });
 
+  /** What csst.at sent while it hadn't fetched the player's Leetify stats yet (probe: 322 KB, then 643 KB with them). */
+  const skeleton = (id: string) =>
+    `<html><title>${id} — CS2 Stats | csst.at</title><div class="profile-slot" data-slot="leetify"><div id="section-leetify-${id}" hx-get="/${id}/leetify" hx-trigger="load"></div></div></html>`;
+
+  it("asks again when csst.at's first answer is the page without Leetify's stats yet, and gets them", async () => {
+    let asked = 0;
+    handler = (_req, res, id) => void res.writeHead(200).end(++asked === 1 ? skeleton(id) : page(id));
+    const r = await scrapeCsstAtProfiles([ID(21)], 0, 0);
+    expect([...r.profiles.keys()]).toEqual([ID(21)]);
+    expect(r.status).toEqual(CSST_READY);
+    expect(r.failed?.size ?? 0).toBe(0);
+    expect(requests).toHaveLength(2);
+  });
+
+  it("asks only the players csst.at hadn't loaded again, and keeps the ones it had", async () => {
+    handler = (_req, res, id) => void res.writeHead(200).end(id === ID(22) ? skeleton(id) : page(id));
+    const r = await scrapeCsstAtProfiles([ID(22), ID(23)], 0, 0);
+    expect([...r.profiles.keys()]).toEqual([ID(23)]);
+    expect(requests.filter((q) => q.url?.endsWith(ID(22)))).toHaveLength(3); // once, and twice again
+    expect(requests.filter((q) => q.url?.endsWith(ID(23)))).toHaveLength(1);
+    expect(r.failed!.get(ID(22))).toContain("hasn't loaded");
+  });
+
+  it("leaves a player csst.at never fills in as 'to ask again' once, then settles it as no data", async () => {
+    handler = (_req, res, id) => void res.writeHead(200).end(skeleton(id));
+    const first = await scrapeCsstAtProfiles([ID(24)], 0, 0);
+    expect(first.profiles.size).toBe(0);
+    expect(first.status).toEqual(CSST_READY);
+    expect(first.failed!.get(ID(24))).toContain("hasn't loaded"); // not an answer: the lobby asks again in a minute
+    const second = await scrapeCsstAtProfiles([ID(24)], 0, 0);
+    expect(second.status).toEqual(CSST_READY);
+    expect(second.failed?.size ?? 0).toBe(0); // no data, for good
+    expect(requests).toHaveLength(6);
+  });
+
   it("reads the real profile page layout end to end", async () => {
     const fixture = readFileSync(join(__dirname, "..", "fixtures", "csst-profile-page.html"), "utf8");
     handler = (_req, res, id) => void res.writeHead(200).end(fixture.replaceAll("76561198000000001", id));

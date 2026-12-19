@@ -187,6 +187,11 @@ that alone is enough: no browser, no `cf_clearance` cookie, no helper process. I
   our own (the impersonated Chrome sends a page navigation). The Leetify stats are in that page, and `parseCsstAtHtml()`
   reads them. Until December 2026 csst.at loaded them with a second request, `GET /<steamid>/leetify-extra` (HTMX), and
   then stopped answering it (HTTP 403).
+- csst.at fetches a player's Leetify stats when the profile is first asked for, so the first answer can be a skeleton page
+  without them (`csstLeetifyLoading()`: its Leetify section is filled in by `GET /<steamid>/leetify`; a probe saw 322 KB, then
+  643 KB with the stats a moment later). That is not "no data": the scrape asks those players again after 10 s, twice, and
+  hands the lobby a "hasn't loaded yet" failure (asked again in a minute) when that doesn't help. A player still not loaded
+  after two such lookups counts as one csst.at has no data on.
 - If csst.at changes again, `npm run probe:csst -- <steamid> [--save page.html]` opens the page the way the app does and
   says what it holds (the Leetify section, the elements the parser reads, the addresses the page loads things from) and
   what the app's own code makes of it.

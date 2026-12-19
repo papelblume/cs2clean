@@ -60,6 +60,15 @@ export type CsstPageKind =
   /** Neither: an error page, a Cloudflare page, or a layout this parser has never seen. */
   | "other";
 
+/**
+ * csst.at answered before it had Leetify's stats for this player (it fetches them when a profile is first asked for): the
+ * page is a skeleton whose Leetify section its own script fills in with GET /<steamid>/leetify. Asked again a moment later,
+ * the same page has the stats in it. Not the same as a player csst.at has no Leetify data on.
+ */
+export function csstLeetifyLoading(html: string, steamId: string): boolean {
+  return new RegExp(`\\bhx-get="/${escapeRegExp(steamId)}/leetify(?:\\?[^"]*)?"`).test(html);
+}
+
 /** What kind of page this is, to tell "csst.at has no Leetify data on this player" from "csst.at changed its layout". */
 export function csstPageKind(html: string, steamId: string): CsstPageKind {
   if (new RegExp(`\\bid="(?:section-leetify|leetify-[a-z-]+)-${escapeRegExp(steamId)}"|\\bdata-slot="leetify"`).test(html)) return "leetify";
