@@ -183,6 +183,12 @@ ordinary HTTP clients by their TLS and HTTP/2 handshake. [wreq-js](https://githu
 client with Node bindings) sends the handshake, header order and defaults of a real Chrome (the `chrome_142` profile), and
 that alone is enough: no browser, no `cf_clearance` cookie, no helper process. It runs in the main process.
 
+- Two ways to ask, the light one first. `GET /<steamid>/leetify-extra` is what a script on the profile page asks for: only the
+  Leetify numbers (about 30 KB, ~150 ms), sent with an XHR's headers (`HX-*`, `Accept: */*`, `Sec-Fetch-Mode: cors`, `-Dest: empty`,
+  `-Site: same-origin`; csst.at answers the page-navigation headers wreq-js sends by default with 403 since December 2026). When it
+  doesn't give numbers, for any reason (an answer without them, 403, an error), the page is asked as below. A 403 turns the light
+  request off for 10 minutes; a rate limit or a Cloudflare check ends the scrape, since the page would get the same.
+  `CS2CLEAN_CSST_FRAGMENTS=0` asks only for pages. A light answer shortens the pause before the next player to a quarter.
 - The request is the one a browser makes to open the player's profile page: `GET /profile/<steamid>`, with no headers of
   our own (the impersonated Chrome sends a page navigation). The Leetify stats are in that page, and `parseCsstAtHtml()`
   reads them. Until December 2026 csst.at loaded them with a second request, `GET /<steamid>/leetify-extra` (HTMX), and

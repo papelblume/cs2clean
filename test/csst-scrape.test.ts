@@ -28,11 +28,18 @@ const page = (id: string) =>
 // A local server that stands in for csst.at. `handler` decides each answer; every request is recorded.
 let server: Server;
 let origin: string;
-let requests: IncomingMessage[] = [];
+let requests: IncomingMessage[] = []; // GET /profile/<id>: the page
+let fragmentRequests: IncomingMessage[] = []; // GET /<id>/leetify-extra: the light request
 let handler: (req: IncomingMessage, res: ServerResponse, id: string) => void = () => {};
+let fragmentHandler: (req: IncomingMessage, res: ServerResponse, id: string) => void = () => {};
 
 beforeAll(async () => {
   server = createServer((req, res) => {
+    const fragment = /^\/(\d{17})\/leetify-extra$/.exec(req.url ?? "")?.[1];
+    if (fragment) {
+      fragmentRequests.push(req);
+      return fragmentHandler(req, res, fragment);
+    }
     requests.push(req);
     const id = /^\/profile\/(\d{17})$/.exec(req.url ?? "")?.[1] ?? "";
     handler(req, res, id);
@@ -47,6 +54,9 @@ const savedOrigin = process.env.CS2CLEAN_CSST_ORIGIN;
 
 beforeEach(() => {
   requests = [];
+  fragmentRequests = [];
+  // csst.at has no light answer unless a test gives one: the page is asked, as before.
+  fragmentHandler = (_req, res) => void res.writeHead(404).end("not found");
   handler = (_req, res, id) => void res.writeHead(200, { "content-type": "text/html" }).end(page(id));
   dataDir = mkdtempSync(join(tmpdir(), "cs2c-csst-"));
   configureCsst({ dataDir });
@@ -309,5 +319,88 @@ describe("scrapeCsstAtProfiles", () => {
     await scrapeCsstAtProfiles([ID(1)], 0);
     stop();
     expect(seen.map((s) => s.problem)).toEqual(["blocked", null]);
+  });
+});
+
+describe("scrapeCsstAtProfiles: the light request (GET /<steamid>/leetify-extra)", () => {
+  /** csst.at since December 2026: only a script's request (XHR headers) gets the fragment; page-navigation headers get 403. */
+  const scriptsOnly = (req: IncomingMessage, res: ServerResponse, id: string) => {
+    if (req.headers["sec-fetch-mode"] !== "cors" || req.headers["hx-request"] !== "true") return void res.writeHead(403).end();
+    res.writeHead(200, { "content-type": "text/html" }).end(page(id));
+  };
+
+  it("asks the way the page's own script does, parses the numbers and never opens the page", async () => {
+    fragmentHandler = scriptsOnly;
+    const r = await scrapeCsstAtProfiles([ID(31)], 0);
+    expect(r.status).toEqual(CSST_READY);
+    expect(r.profiles.get(ID(31))).toMatchObject({ total_matches: 30, rating: { aim: 41.3 } });
+    expect(requests).toHaveLength(0);
+    const req = fragmentRequests[0];
+    expect(req.url).toBe(`/${ID(31)}/leetify-extra`);
+    expect(req.headers["hx-request"]).toBe("true");
+    expect(req.headers["hx-trigger"]).toBe(`leetify-extra-meta-${ID(31)}`);
+    expect(req.headers["hx-target"]).toBe(`leetify-extra-meta-${ID(31)}`);
+    expect(req.headers["hx-current-url"]).toBe(`${origin}/profile/${ID(31)}`);
+    expect(req.headers.referer).toBe(`${origin}/profile/${ID(31)}`);
+    expect(req.headers.accept).toBe("*/*");
+    expect(req.headers["sec-fetch-mode"]).toBe("cors");
+    expect(req.headers["sec-fetch-dest"]).toBe("empty");
+    expect(req.headers["sec-fetch-site"]).toBe("same-origin");
+    expect(req.headers["user-agent"]).toMatch(/Chrome\/\d+/);
+  });
+
+  it("asks for the page when the light answer has no stats (a player csst.at hasn't loaded)", async () => {
+    fragmentHandler = (_req, res) => void res.writeHead(200, { "content-type": "text/html" }).end("<div>loading</div>");
+    const r = await scrapeCsstAtProfiles([ID(32)], 0);
+    expect([...r.profiles.keys()]).toEqual([ID(32)]);
+    expect(fragmentRequests).toHaveLength(1);
+    expect(requests).toHaveLength(1);
+  });
+
+  it("asks for the page when the light request is turned down with 403, and doesn't try it again for a while", async () => {
+    fragmentHandler = (_req, res) => void res.writeHead(403).end();
+    const r = await scrapeCsstAtProfiles([ID(33), ID(34)], 0);
+    expect([...r.profiles.keys()].sort()).toEqual([ID(33), ID(34)]);
+    expect(r.status).toEqual(CSST_READY);
+    expect(fragmentRequests).toHaveLength(1); // only for the first player
+    expect(requests).toHaveLength(2);
+  });
+
+  it("asks for the page when the light request fails, and reports what the page says", async () => {
+    fragmentHandler = (_req, res) => void res.writeHead(500).end("oops");
+    handler = (_req, res) => void res.writeHead(403).end("no");
+    const r = await scrapeCsstAtProfiles([ID(35)], 0);
+    expect(r.status).toMatchObject({ state: "unavailable", problem: "blocked" });
+    expect(requests).toHaveLength(1);
+  });
+
+  it("stops when the light request meets a rate limit: the page would too", async () => {
+    fragmentHandler = (_req, res) => void res.writeHead(429).end("slow down");
+    const r = await scrapeCsstAtProfiles([ID(36), ID(37)], 0);
+    expect(r.status).toMatchObject({ state: "unavailable", problem: "blocked" });
+    expect(fragmentRequests).toHaveLength(1);
+    expect(requests).toHaveLength(0);
+  });
+
+  it("takes a light answer of no data from the page, which says whether csst.at really has none", async () => {
+    fragmentHandler = (_req, res) => void res.writeHead(404).end("not found");
+    handler = (_req, res) => void res.writeHead(404).end("not found");
+    const r = await scrapeCsstAtProfiles([ID(38)], 0);
+    expect(r.profiles.size).toBe(0);
+    expect(r.status).toEqual(CSST_READY);
+    expect(requests).toHaveLength(1);
+  });
+
+  it("asks only for pages with CS2CLEAN_CSST_FRAGMENTS=0", async () => {
+    fragmentHandler = scriptsOnly;
+    process.env.CS2CLEAN_CSST_FRAGMENTS = "0";
+    try {
+      const r = await scrapeCsstAtProfiles([ID(39)], 0);
+      expect([...r.profiles.keys()]).toEqual([ID(39)]);
+    } finally {
+      delete process.env.CS2CLEAN_CSST_FRAGMENTS;
+    }
+    expect(fragmentRequests).toHaveLength(0);
+    expect(requests).toHaveLength(1);
   });
 });

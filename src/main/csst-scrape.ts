@@ -5,10 +5,14 @@
 // Node bindings) sends requests with the TLS and HTTP/2 handshake of a real Chrome, which is all csst.at asks for:
 // no browser, no cookie and no helper process. It runs inside the app, in the main process.
 //
-// The request is the one a browser makes to open the player's profile page: GET /profile/<steamid>, which Chrome
-// sends as a page navigation. The Leetify stats are in that page (csst.at used to load them with a second request,
-// GET /<steamid>/leetify-extra, and stopped answering it in December 2026). parseCsstAtHtml() turns the page into a
-// LeetifyProfile.
+// Two ways to ask, the light one first:
+//  - GET /<steamid>/leetify-extra, which is what a script on the player's profile page asks for: just the Leetify
+//    numbers (about 30 KB). csst.at answers it only to requests that look like a script's (XHR headers: Accept */*,
+//    Sec-Fetch-Mode cors ...), and turned down the page-navigation headers wreq-js sends by default (HTTP 403, December
+//    2026). When it doesn't give numbers, for any reason, the page is asked.
+//  - GET /profile/<steamid>, which Chrome sends as a page navigation. The Leetify stats are in that page (320 to 640 KB),
+//    unless csst.at hasn't fetched them yet: then the page is a skeleton (see csstLeetifyLoading).
+// parseCsstAtHtml() turns either answer into a LeetifyProfile.
 //
 // Nothing here may fail silently. Every way the fallback can break ends as a CsstStatus with a problem kind and a
 // reason in plain words. It is logged (console, and csst.log in the app's data folder) and handed back to the
@@ -16,6 +20,7 @@
 //
 // Overrides (mostly for tests):
 //   CS2CLEAN_CSST_ORIGIN   where csst.at is (a local server stands in for it in tests)
+//   CS2CLEAN_CSST_FRAGMENTS=0   never ask the light way, only for the profile page
 //   CS2CLEAN_DATA_DIR      where csst.log goes when the app didn't say (configureCsst)
 
 import { appendFileSync, existsSync, mkdirSync, renameSync, statSync } from "fs";
@@ -213,6 +218,8 @@ export function resetCsstState(): void {
   wreq = null;
   loadFailure = null;
   lastReported = "";
+  loadingRounds.clear();
+  fragmentsOffUntil = 0;
 }
 
 /**
@@ -265,6 +272,9 @@ const LOADING_RETRIES = 2;
 /** After this many lookups that ended with the stats still not loaded, a player counts as one csst.at has no data on. */
 const LOADING_GIVE_UP_ROUNDS = 2;
 const loadingRounds = new Map<string, number>();
+/** csst.at turned the light request down (HTTP 403): don't try it again for this long. */
+const FRAGMENTS_OFF_MS = 10 * 60_000;
+let fragmentsOffUntil = 0;
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -293,11 +303,58 @@ export function loaderHint(html: string, steamId: string): string {
 
 /** What one player's request came to: a profile, nothing (csst.at has no data on them), or a failure. */
 type PlayerResult =
-  /** `loading`: csst.at hadn't fetched this player's Leetify stats yet, so there is no answer (see csstLeetifyLoading). */
-  | { profile: LeetifyProfile | null; loading?: boolean; failure?: undefined }
-  | { profile?: undefined; loading?: undefined; failure: Failure };
+  /** `loading`: csst.at hadn't fetched this player's Leetify stats yet, so there is no answer (see csstLeetifyLoading). `light`: it came from the small request, not the page. */
+  | { profile: LeetifyProfile | null; loading?: boolean; light?: boolean; failure?: undefined }
+  | { profile?: undefined; loading?: undefined; light?: undefined; failure: Failure };
+
+/** What a script on csst.at's profile page sends with an htmx call: the HTMX headers and an XHR's own. */
+const xhrHeaders = (steamId: string): Record<string, string> => ({
+  "HX-Request": "true",
+  "HX-Trigger": `leetify-extra-meta-${steamId}`,
+  "HX-Target": `leetify-extra-meta-${steamId}`,
+  "HX-Current-URL": csstProfileUrl(steamId),
+  Referer: csstProfileUrl(steamId),
+  Accept: "*/*",
+  "Sec-Fetch-Mode": "cors",
+  "Sec-Fetch-Dest": "empty",
+  "Sec-Fetch-Site": "same-origin",
+});
+
+/**
+ * The light way: only the Leetify numbers, asked as the page's own script asks. Null when this didn't give numbers (an
+ * answer without them, a refusal, an error): the caller asks for the page, which knows more (a skeleton, no data, a
+ * block) and reports it. Only a rate limit or a Cloudflare check ends it here: the page would get the same.
+ */
+async function fetchFragment(w: WreqModule, steamId: string): Promise<PlayerResult | null> {
+  if (process.env.CS2CLEAN_CSST_FRAGMENTS === "0" || Date.now() < fragmentsOffUntil) return null;
+  const t0 = Date.now();
+  try {
+    const res = await w.fetch(`${origin()}/${steamId}/leetify-extra`, { browser: BROWSER, timeout: REQUEST_TIMEOUT_MS, headers: xhrHeaders(steamId) });
+    const body = await res.text().catch(() => "");
+    debug("csst", steamId, "→ fragment: status", res.status, `${body.length} bytes in ${Date.now() - t0} ms`);
+    if (res.status === 200) {
+      const profile = parseCsstAtHtml(body, steamId);
+      if (profile) return { profile, light: true };
+      debug("csst", steamId, "→ the fragment has no stats; it starts:", body.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 120) || "(empty)");
+      return null;
+    }
+    if (res.status === 429 || res.headers.get("cf-mitigated")?.toLowerCase() === "challenge") return { failure: classifyHttp(res.status, res.headers, body) };
+    if (res.status === 403) {
+      fragmentsOffUntil = Date.now() + FRAGMENTS_OFF_MS;
+      debug("csst", "csst.at turned the light request down (HTTP 403): asking for pages only for the next", FRAGMENTS_OFF_MS / 60_000, "minutes");
+    }
+    return null;
+  } catch (e) {
+    debug("csst", steamId, "→ fragment request error:", errText(e));
+    return null;
+  }
+}
 
 async function fetchProfile(w: WreqModule, steamId: string): Promise<PlayerResult> {
+  return (await fetchFragment(w, steamId)) ?? (await fetchProfilePage(w, steamId));
+}
+
+async function fetchProfilePage(w: WreqModule, steamId: string): Promise<PlayerResult> {
   try {
     debug("csst", "Fetching", steamId);
     // No headers of our own: the impersonated Chrome sends what it sends when a person opens the page.
@@ -372,7 +429,8 @@ export async function scrapeCsstAtProfiles(steamIds: string[], delayMs = SCRAPE_
         } else if (r.loading) {
           stillLoading.push(id);
         }
-        if (i < pending.length - 1 && delayMs > 0 && !siteDown) await sleep(delayMs);
+        // A light answer is a small request: the pause between players can be shorter.
+        if (i < pending.length - 1 && delayMs > 0 && !siteDown) await sleep(r.light ? Math.round(delayMs / 4) : delayMs);
       }
       pending = stillLoading;
     }
