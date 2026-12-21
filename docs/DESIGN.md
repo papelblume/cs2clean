@@ -195,6 +195,9 @@ that alone is enough: no browser, no `cf_clearance` cookie, no helper process. I
 - If csst.at changes again, `npm run probe:csst -- <steamid> [--save page.html]` opens the page the way the app does and
   says what it holds (the Leetify section, the elements the parser reads, the addresses the page loads things from) and
   what the app's own code makes of it.
+  `npm run probe:csst -- --loader <steamid> [<steamid> [<steamid>]]` asks for the Leetify section directly (`GET
+  /<steamid>/leetify`, what a skeleton page's own script requests) as a plain GET, with the HTMX headers, and with those plus an
+  XHR's, one cold player for each, and says which gets the stats and how long csst.at took.
 - Players are asked one after the other with a pause between them (`SCRAPE_DELAY_MS`): csst.at is a website, not an API.
 - wreq-js is a normal dependency. Its native library comes as a per-platform npm package (`@wreq-js/binding-<platform>`)
   and uses N-API, whose ABI is stable across Node versions, so nothing is rebuilt for Electron. `package.json` lists
