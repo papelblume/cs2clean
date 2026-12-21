@@ -3,6 +3,7 @@
 //
 //   npm run probe:csst -- <steamid> [--save page.html]
 //   npm run probe:csst -- --loader <steamid> [<steamid> [<steamid>]] [--save loader.html]
+//   npm run probe:csst -- --fragments <steamid> [<steamid> [<steamid>]] [--save fragment.html]
 //
 // The first form prints the HTTP status, what the page holds (a Leetify section, the elements the parser reads,
 // addresses the page loads things from), and what the app's own code (scrapeCsstAtProfiles) makes of it. --save writes
@@ -16,6 +17,11 @@
 // for a while (not in a lobby the app has just looked up, not opened in a browser recently). A fast answer for a player
 // that was already loaded proves nothing: look at the time too (a cold player takes seconds).
 //
+// The third form goes on from there with what csst.at answered to the XHR-style request (the Leetify section's shell:
+// its labels, and an element that loads the numbers with GET /<steamid>/leetify-extra): the first player's numbers are
+// asked for directly (no shell first), the second's and third's after the shell, with the headers of an XHR throughout.
+// It says whether the numbers come, and how long csst.at takes for a player it hadn't loaded.
+//
 // CS2CLEAN_CSST_ORIGIN points it at another server.
 
 import { existsSync, writeFileSync } from "node:fs";
@@ -24,11 +30,13 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const args = process.argv.slice(2);
 const loaderMode = args.includes("--loader");
+const fragmentsMode = args.includes("--fragments");
 const save = args.includes("--save") ? args[args.indexOf("--save") + 1] : null;
 const ids = args.filter((a, i) => /^\d{17}$/.test(a) && args[i - 1] !== "--save");
 if (ids.length === 0) {
   console.error("usage: npm run probe:csst -- <17-digit steam id> [--save page.html]");
   console.error("       npm run probe:csst -- --loader <steam id> [<steam id> [<steam id>]] [--save loader.html]");
+  console.error("       npm run probe:csst -- --fragments <steam id> [<steam id> [<steam id>]] [--save fragment.html]");
   process.exit(2);
 }
 const steamId = ids[0];
@@ -46,6 +54,89 @@ function freeName(name) {
 }
 
 const summary = (p) => JSON.stringify({ matches: p.total_matches, winrate: p.winrate, rating: p.rating, stats: p.stats });
+
+// ------------------------------------------------------------------ --fragments
+
+/** What a browser's script sends with an htmx call: the HTMX headers and an XHR's own. */
+const xhrHeaders = (id, trigger, target) => ({
+  "HX-Request": "true",
+  ...(trigger ? { "HX-Trigger": trigger } : {}),
+  ...(target ? { "HX-Target": target } : {}),
+  "HX-Current-URL": csstProfileUrl(id),
+  Referer: csstProfileUrl(id),
+  Accept: "*/*",
+  "Sec-Fetch-Mode": "cors",
+  "Sec-Fetch-Dest": "empty",
+  "Sec-Fetch-Site": "same-origin",
+});
+
+/** The elements of a fragment that load something with htmx: their address, id, target and trigger. */
+function findLoaders(html) {
+  const loaders = [];
+  for (const m of html.matchAll(/<[a-z][^>]*\bhx-get="([^"]+)"[^>]*>/gi)) {
+    const attr = (n) => new RegExp(`\\b${n}="([^"]*)"`).exec(m[0])?.[1] ?? null;
+    loaders.push({ url: m[1].replace(/&amp;/g, "&"), id: attr("id"), target: attr("hx-target"), trigger: attr("hx-trigger"), tag: m[0].replace(/\s+/g, " ").slice(0, 300) });
+  }
+  return loaders;
+}
+
+/** One request: prints what came back, returns { status, body, ms, profile }. */
+async function ask(label, url, headers, id) {
+  console.log(`  ${label}: GET ${url}`);
+  const t0 = Date.now();
+  try {
+    const res = await wreq.fetch(url, { browser: "chrome_142", timeout: 60_000, headers });
+    const body = await res.text();
+    const ms = Date.now() - t0;
+    const profile = parseCsstAtHtml(body, id);
+    console.log(`    status ${res.status} in ${ms} ms; ${body.length} bytes; content-type ${res.headers.get("content-type") ?? "-"}`);
+    console.log(profile ? `    parsed: ${summary(profile)}` : `    parsed: nothing. It starts: ${body.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 160) || "(empty)"}`);
+    return { status: res.status, body, ms, profile };
+  } catch (e) {
+    console.log(`    failed after ${Date.now() - t0} ms: ${e instanceof Error ? e.message : e}`);
+    return { status: 0, body: "", ms: Date.now() - t0, profile: null };
+  }
+}
+
+if (fragmentsMode) {
+  const origin = new URL(csstProfileUrl(steamId)).origin;
+  console.log("Each player is asked a different way, and every request makes csst.at load that player: use players it hasn't loaded lately.");
+  const results = [];
+  const saveBody = (name, body) => {
+    if (!save) return;
+    const dot = save.lastIndexOf(".");
+    const file = freeName(dot > 0 ? `${save.slice(0, dot)}.${name}${save.slice(dot)}` : `${save}.${name}`);
+    writeFileSync(file, body);
+    console.log(`    saved to ${file}`);
+  };
+  for (let i = 0; i < Math.min(ids.length, 3); i++) {
+    const id = ids[i];
+    if (i === 0) {
+      console.log(`\n[direct] ${id}: the numbers asked for without the shell first`);
+      const extra = await ask("leetify-extra", `${origin}/${id}/leetify-extra`, xhrHeaders(id, `leetify-extra-meta-${id}`, `leetify-extra-meta-${id}`), id);
+      saveBody("direct", extra.body);
+      results.push(`  direct ${id}: ${extra.profile ? `numbers in ${extra.ms} ms` : `no numbers (HTTP ${extra.status})`}`);
+      continue;
+    }
+    console.log(`\n[chain ${i}] ${id}: the shell first, then what it loads`);
+    const shell = await ask("shell", `${origin}/${id}/leetify`, xhrHeaders(id, `section-leetify-${id}`, `section-leetify-${id}`), id);
+    saveBody(`shell${i}`, shell.body);
+    const loaders = findLoaders(shell.body);
+    for (const l of loaders) console.log(`    loader: ${l.tag}`);
+    const next = loaders.find((l) => /leetify-extra/.test(l.url));
+    if (!next) {
+      results.push(`  chain ${i} ${id}: the shell has no leetify-extra loader (HTTP ${shell.status}, ${shell.ms} ms)`);
+      continue;
+    }
+    const targetId = next.target ? next.target.replace(/^#/, "") : next.id;
+    const extra = await ask("leetify-extra", new URL(next.url, origin).toString(), xhrHeaders(id, next.id, targetId), id);
+    saveBody(`extra${i}`, extra.body);
+    results.push(`  chain ${i} ${id}: ${extra.profile ? `numbers after ${shell.ms} + ${extra.ms} ms` : `shell ok (${shell.ms} ms), no numbers (HTTP ${extra.status})`}`);
+  }
+  console.log(`\nsummary:\n${results.join("\n")}`);
+  console.log("A request that took under about 1.5 s may have been for a player csst.at had already loaded.");
+  process.exit(0);
+}
 
 // ------------------------------------------------------------------ --loader
 

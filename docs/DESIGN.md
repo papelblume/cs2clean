@@ -198,6 +198,10 @@ that alone is enough: no browser, no `cf_clearance` cookie, no helper process. I
   `npm run probe:csst -- --loader <steamid> [<steamid> [<steamid>]]` asks for the Leetify section directly (`GET
   /<steamid>/leetify`, what a skeleton page's own script requests) as a plain GET, with the HTMX headers, and with those plus an
   XHR's, one cold player for each, and says which gets the stats and how long csst.at took.
+  `--fragments <steamid> [<steamid> [<steamid>]]` goes on from what csst.at answers to the XHR-style request (a shell with the labels
+  and an element that loads the numbers with `GET /<steamid>/leetify-extra`): numbers asked for directly, and after the shell, with an
+  XHR's headers throughout, and how long csst.at takes for a player it hadn't loaded. (December 2026: `/leetify` and `/leetify-extra`
+  answered 403 to the page-navigation headers wreq-js sends by default, even with the HTMX headers added, and 200 to XHR-style ones.)
 - Players are asked one after the other with a pause between them (`SCRAPE_DELAY_MS`): csst.at is a website, not an API.
 - wreq-js is a normal dependency. Its native library comes as a per-platform npm package (`@wreq-js/binding-<platform>`)
   and uses N-API, whose ABI is stable across Node versions, so nothing is rebuilt for Electron. `package.json` lists
