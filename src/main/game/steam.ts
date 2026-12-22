@@ -24,6 +24,8 @@ export interface SteamSourceDeps {
   scan: (localSteamId: string | null) => Promise<CoplayResult>;
   /** Starts the game-state listener; returns a stop function. */
   listen: (onState: (s: GameState) => void) => () => void;
+  /** Lines on what Steam's own files say about the player's status (steam/status-files.ts), for the diagnostics. Optional. */
+  statusFiles?: (localSteamId: string | null) => string[] | null;
   /** Reads Steam's friends list window over the debug port (steam/steam-ui.ts). Optional: without it, or when Steam
    * wasn't started with -cef-enable-debugging, friends are only added by the presence rules in pickFriends. */
   uiStatus?: () => Promise<UiResult>;
@@ -150,6 +152,8 @@ export class SteamSource extends GameSource {
   private scanNotes: ScanNote[] = [];
   /** The status set in Steam as of the last read (EPersonaState), when Steam said. */
   private personaState: number | undefined;
+  /** The raw values of ISteamFriends' read-only calls as of the last read (numbers only), for diagnostics(). */
+  private rawFriends: string[] = [];
   /**
    * True from stop() until the next start(). A scan or a friends-list try that is still out when the source is stopped
    * ends afterwards, and must not set the next one going: that would keep the loop alive for good.
@@ -462,6 +466,7 @@ export class SteamSource extends GameSource {
       const res = await this.deps.scan(local);
       this.localName = res.localName;
       this.personaState = res.personaState;
+      this.rawFriends = res.raw ?? [];
       if (this.gsiLive && this.game?.map) this.scansInMap++;
       const pickOpts: PickOptions = {
         now: Math.floor(this.now / 1000),
@@ -536,6 +541,14 @@ export class SteamSource extends GameSource {
     debug("coplay", describeScan(note));
   }
 
+  private statusFileLines(): string[] | null {
+    try {
+      return this.deps.statusFiles?.(this.game?.localSteamId ?? this.deps.localSteamId?.() ?? null) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   /** Why nobody may be listed, in plain text for a bug report: where the roster logic stands and what Steam's list held. */
   override diagnostics(): string {
     const g = this.game;
@@ -544,8 +557,12 @@ export class SteamSource extends GameSource {
     return [
       `game state feed: ${feed}; map: ${g?.map ?? "-"}, mode: ${g?.mode ?? "-"}, phase: ${g?.phase ?? "-"}`,
       `map up: ${this.mapSince != null ? Math.round((this.now - this.mapSince) / 1000) + " s" : "-"}; good reads of Steam's list since: ${this.scansInMap}; players listed by Steam: ${this.listed ? "yes" : "no"}; notice: ${notice}`,
-      `your Steam status: ${personaStateName(this.personaState)}`,
+      `GetPersonaState() says: ${personaStateName(this.personaState)} (it has been seen to say Online in every state: see the raw values)`,
       `players known: ${this.players.length} (from the list or friends), ${this.manual.length} added by hand`,
+      `raw values of ISteamFriends' read-only calls, last read:`,
+      ...(this.rawFriends.length ? this.rawFriends.map((l) => `  ${l}`) : ["  none yet"]),
+      `what Steam's own files say about the status:`,
+      ...(this.statusFileLines() ?? ["not available"]).map((l) => `  ${l}`),
       `reads of Steam's players list, oldest first:`,
       ...(this.scanNotes.length ? this.scanNotes.map((n) => `  ${describeScan(n)}`) : ["  none yet"]),
     ].join("\n");

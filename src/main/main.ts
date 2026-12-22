@@ -36,6 +36,7 @@ import { SteamSource } from "./game/steam";
 import { SirenIgnoreList, SIREN_IGNORE_FILE } from "./siren-ignore";
 import type { CoplayResult } from "./steam/coplay";
 import { installGsiConfig, newGsiToken, readActiveSteamId, startGsiServer } from "./steam/gsi";
+import { steamStatusFiles } from "./steam/status-files";
 import { isCs2Running } from "./steam/process";
 import { cefHint, detectCef, findCs2ConsoleLog, friendsHint, profileFallbackWanted, systemCefIo, systemConsoleLog, type CefCapability, type ConsoleLogCapability } from "./steam/capabilities";
 import { warn } from "./logger";
@@ -147,6 +148,7 @@ function steamSource(): SteamSource {
   }
   return new SteamSource({
     scan: scanCoplay,
+    statusFiles: steamStatusFiles,
     // Known before CS2's game-state feed says anything, and whether CS2 runs at all (a closed game has no match).
     localSteamId: readActiveSteamId,
     cs2Running: isCs2Running,

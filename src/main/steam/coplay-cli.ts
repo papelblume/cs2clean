@@ -2,15 +2,20 @@
 // Use it in a match's warm-up to check what the app sees. Needs Windows and a running, signed-in Steam.
 // Optional: your SteamID64 as an argument (`npm run coplay -- 7656...`) to also print your own rich presence.
 
-import { CS2_APP_ID, PERSONA_INVISIBLE, personaStateName, readCoplay } from "./coplay";
+import { CS2_APP_ID, personaStateName, readCoplay } from "./coplay";
+import { readActiveSteamId } from "./gsi";
+import { steamStatusFiles } from "./status-files";
 import { othersToFind, pickFriends, pickMatchPlayers } from "./pick";
 
 const now = Math.floor(Date.now() / 1000);
 try {
-  const local = process.argv[2] ?? null;
-  const { localName, entries, total = entries.length, truncated, personaState, friends = [], localPresence } = readCoplay(local);
+  // Your SteamID64 as the argument, or the account Steam signed in last.
+  const local = process.argv[2] ?? readActiveSteamId();
+  const { localName, entries, total = entries.length, truncated, personaState, raw = [], friends = [], localPresence } = readCoplay(local);
   console.log(`Signed in to Steam as: ${localName ?? "?"}`);
-  console.log(`Your Steam status: ${personaStateName(personaState)}${personaState === PERSONA_INVISIBLE ? " (Steam doesn't add new players to its list while you're Invisible)" : ""}`);
+  console.log(`GetPersonaState() says your status is: ${personaStateName(personaState)} (it has been seen to say Online in every state: compare the raw values below while you change your status)`);
+  console.log(`\nRaw values of ISteamFriends' read-only calls:\n${raw.map((l) => `  ${l}`).join("\n") || "  (none)"}`);
+  console.log(`\nWhat Steam's own files say about the status:\n${(steamStatusFiles(local) ?? ["Steam's folder wasn't found"]).map((l) => `  ${l}`).join("\n")}\n`);
   console.log(`Players list: ${total} entries${truncated ? " (too many to read: only the first 5000 were looked at)" : ""}; the newest ${entries.length} are read (newest first)\n`);
   for (const e of [...entries].sort((a, b) => b.time - a.time).slice(0, 40)) {
     const ago = now - e.time;

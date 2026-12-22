@@ -80,7 +80,7 @@ Then open `http://localhost:5173` with query params:
 
 ```bash
 npm run leetify:probe    # test the Leetify API client directly
-npm run coplay           # run the Steam coplay reader standalone
+npm run coplay           # run the Steam coplay reader standalone (also prints ISteamFriends' raw read-only values and what Steam's files say about your status)
 npm run friends-ui       # show what the app can use to find friends (debug port, console.log, profile fallback), the friends list status lines and who would be added
 npm run console-status   # watch CS2's console.log (-condebug): run `status` in CS2 to see which lobby names are your friends (STEAM_API_KEY adds all your friends' names)
 ```

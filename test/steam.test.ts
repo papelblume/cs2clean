@@ -602,7 +602,7 @@ describe("SteamSource: a map Steam lists no players for, and players added by ha
     expect(matches.at(-1)).toMatchObject({ rosterInvisible: false, rosterUnavailable: false }); // not yet: Steam may be slow
     await hold(community, 10_000);
     expect(matches.at(-1)).toMatchObject({ rosterInvisible: true, rosterUnavailable: false });
-    expect(src.diagnostics()).toContain("your Steam status: Invisible");
+    expect(src.diagnostics()).toContain("GetPersonaState() says: Invisible");
     expect(src.diagnostics()).toContain("notice: you are Invisible");
     expect(src.diagnostics()).toContain("status Invisible");
     src.stop();
@@ -621,6 +621,42 @@ describe("SteamSource: a map Steam lists no players for, and players added by ha
     src.start();
     await hold(community, 20_000);
     expect(matches.at(-1)).toMatchObject({ rosterInvisible: false }); // invisible, and Steam lists them: no notice
+    src.stop();
+  });
+
+  it("puts the raw ISteamFriends values and what Steam's files say into the diagnostics", async () => {
+    const src = new SteamSource({
+      scan: async (): Promise<CoplayResult> => ({
+        localName: "Nova", entries: [], friends: [], personaState: 1,
+        raw: ["slot 2 GetPersonaState() = 1 (Online)", "slot 6 GetFriendPersonaState(you) = 0 (Offline)"],
+      }),
+      listen: () => () => {},
+      statusFiles: () => ["localconfig.vdf: PersonaStateDesired = 7 (Invisible), file last saved 2 min ago"],
+      fastMs: 1_000,
+      slowMs: 10_000,
+    });
+    src.start();
+    await vi.advanceTimersByTimeAsync(50);
+    const text = src.diagnostics();
+    expect(text).toContain("raw values of ISteamFriends' read-only calls, last read:\n  slot 2 GetPersonaState() = 1 (Online)\n  slot 6 GetFriendPersonaState(you) = 0 (Offline)");
+    expect(text).toContain("what Steam's own files say about the status:\n  localconfig.vdf: PersonaStateDesired = 7 (Invisible), file last saved 2 min ago");
+    expect(text).toContain("GetPersonaState() says: Online");
+    src.stop();
+  });
+
+  it("copes with files that can't be read and a source without the raw values", async () => {
+    const src = new SteamSource({
+      scan: async (): Promise<CoplayResult> => ({ localName: "Nova", entries: [], friends: [] }),
+      listen: () => () => {},
+      statusFiles: () => { throw new Error("denied"); },
+      fastMs: 1_000,
+      slowMs: 10_000,
+    });
+    src.start();
+    await vi.advanceTimersByTimeAsync(50);
+    const text = src.diagnostics();
+    expect(text).toContain("last read:\n  none yet");
+    expect(text).toContain("about the status:\n  not available");
     src.stop();
   });
 

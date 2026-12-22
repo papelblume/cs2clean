@@ -13,7 +13,7 @@
 // the declaration order in Valve's public Steamworks headers for these exact interface versions:
 //   ISteamClient  "SteamClient021":  0 CreateSteamPipe, 1 BReleaseSteamPipe, 2 ConnectToGlobalUser,
 //                                    4 ReleaseUser, 8 GetISteamFriends
-//   ISteamFriends "SteamFriends017": 0 GetPersonaName, 2 GetPersonaState, 3 GetFriendCount, 4 GetFriendByIndex,
+//   ISteamFriends "SteamFriends017": 0 GetPersonaName, 2 GetPersonaState, 3 GetFriendCount, 6 GetFriendPersonaState, 4 GetFriendByIndex,
 //                                    7 GetFriendPersonaName, 8 GetFriendGamePlayed, 45 GetFriendRichPresence,
 //                                    46 GetFriendRichPresenceKeyCount, 47 GetFriendRichPresenceKeyByIndex,
 //                                    50 GetCoplayFriendCount, 51 GetCoplayFriend, 52 GetFriendCoplayTime,
@@ -64,6 +64,8 @@ export interface CoplayResult {
   friends?: FriendInGame[];
   /** The status you set in Steam (EPersonaState: 1 Online ... 7 Invisible); missing when Steam didn't say. Steam doesn't add players to its list while you are Invisible. */
   personaState?: number;
+  /** The raw values of ISteamFriends' read-only calls, one line each, for diagnostics: numbers only, no names, no Steam IDs. */
+  raw?: string[];
   /** Our own rich presence (e.g. steam_player_group, the party), when Steam gives it. */
   localPresence?: Record<string, string>;
 }
@@ -156,6 +158,7 @@ export function readCoplay(localSteamId?: string | null): CoplayResult {
     getFriends: koffi.proto("void *CS_GetISteamFriends(void *self, int user, int pipe, const char *version)"),
     personaName: koffi.proto("const char *SF_GetPersonaName(void *self)"),
     personaState: koffi.proto("int SF_GetPersonaState(void *self)"),
+    friendState: koffi.proto("int SF_GetFriendPersonaState(void *self, uint64_t steamId)"),
     friendName: koffi.proto("const char *SF_GetFriendPersonaName(void *self, uint64_t steamId)"),
     count: koffi.proto("int SF_GetCoplayFriendCount(void *self)"),
     // CSteamID results: hidden out-pointer on Windows (MSVC), plain uint64 return on Linux (see the header).
@@ -245,7 +248,40 @@ export function readCoplay(localSteamId?: string | null): CoplayResult {
     } catch {
       /* keep what we have */
     }
-    return { localName, entries, total: n, truncated: n > MAX_READ, personaState, friends: inGame, localPresence };
+
+    // The raw answers of the read-only calls that bear on your status, as numbers: ISteamFriends' GetPersonaState was seen to
+    // say Online in every state, so what else Steam says (about you, and about friends as a check on what slot 6 means) is here.
+    const raw: string[] = [];
+    const rawLine = (label: string, read: () => unknown, describe?: (v: number) => string) => {
+      try {
+        const v = read();
+        raw.push(`${label} = ${typeof v === "number" && describe ? `${v} (${describe(v)})` : String(v)}`);
+      } catch (e) {
+        raw.push(`${label} = failed: ${e instanceof Error ? e.message : e}`);
+      }
+    };
+    rawLine("slot 0 GetPersonaName(): length in characters", () => String(call(friends, 0, P.personaName) ?? "").length);
+    rawLine("slot 2 GetPersonaState()", () => call(friends, 2, P.personaState), personaStateName);
+    rawLine("slot 3 GetFriendCount(0x4, immediate friends)", () => call(friends, 3, P.friendCount, FRIEND_FLAG_IMMEDIATE));
+    rawLine("slot 3 GetFriendCount(0xffff, all)", () => call(friends, 3, P.friendCount, 0xffff));
+    if (localSteamId && /^\d{17}$/.test(localSteamId)) {
+      const me = BigInt(localSteamId);
+      rawLine("slot 6 GetFriendPersonaState(you)", () => call(friends, 6, P.friendState, me), personaStateName);
+      rawLine("slot 46 GetFriendRichPresenceKeyCount(you)", () => call(friends, 46, P.presenceKeys, me));
+    } else {
+      raw.push("slot 6 GetFriendPersonaState(you) = not asked: your Steam ID isn't known");
+    }
+    try {
+      const total = call(friends, 3, P.friendCount, FRIEND_FLAG_IMMEDIATE) as number;
+      for (let i = 0; i < Math.min(total, 5); i++) {
+        const id = steamIdCall(friends, 4, P.friendByIndex, i, FRIEND_FLAG_IMMEDIATE);
+        if (id) rawLine(`slot 6 GetFriendPersonaState(friend ${i + 1})`, () => call(friends, 6, P.friendState, id), personaStateName);
+      }
+    } catch {
+      /* the lines above stand */
+    }
+    rawLine("slot 50 GetCoplayFriendCount()", () => n);
+    return { localName, entries, total: n, truncated: n > MAX_READ, personaState, raw, friends: inGame, localPresence };
   } finally {
     if (user) call(client, 4, P.releaseUser, pipe, user);
     call(client, 1, P.releasePipe, pipe);
