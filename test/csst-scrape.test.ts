@@ -248,6 +248,57 @@ describe("scrapeCsstAtProfiles", () => {
     expect(requests).toHaveLength(6);
   });
 
+  describe("reporting each player as soon as csst.at has settled it", () => {
+    it("calls back for a player before the next one is even asked", async () => {
+      const events: string[] = [];
+      handler = (_req, res, id) => {
+        events.push(`asked ${id.slice(-2)}`);
+        res.writeHead(200).end(page(id));
+      };
+      await scrapeCsstAtProfiles([ID(51), ID(52), ID(53)], 0, 0, (id, profile) => events.push(`settled ${id.slice(-2)} ${profile ? "profile" : "none"}`));
+      expect(events).toEqual(["asked 51", "settled 51 profile", "asked 52", "settled 52 profile", "asked 53", "settled 53 profile"]);
+    });
+
+    it("calls back with null for a player csst.at has nothing on, and not at all for one it couldn't answer for or hasn't loaded", async () => {
+      const settled: [string, string][] = [];
+      handler = (_req, res, id) => {
+        if (id === ID(54)) return void res.writeHead(404).end("not found");
+        if (id === ID(55)) return void res.writeHead(200).end("<html><title>oops</title></html>"); // a page it can't read: a failure
+        if (id === ID(56)) return void res.writeHead(200).end(skeleton(id)); // not loaded yet, and not by the third ask
+        res.writeHead(200).end(page(id));
+      };
+      const r = await scrapeCsstAtProfiles([ID(54), ID(55), ID(56), ID(57)], 0, 0, (id, profile) => settled.push([id, profile ? "profile" : "none"]));
+      expect(settled).toEqual([[ID(54), "none"], [ID(57), "profile"]]);
+      expect([...r.failed!.keys()].sort()).toEqual([ID(55), ID(56)]);
+    });
+
+    it("calls back for a player that was a skeleton at first once the stats are there, after the players that were ready", async () => {
+      const order: string[] = [];
+      let asked = 0;
+      handler = (_req, res, id) => void res.writeHead(200).end(id === ID(58) && ++asked === 1 ? skeleton(id) : page(id));
+      await scrapeCsstAtProfiles([ID(58), ID(59)], 0, 0, (id) => order.push(id));
+      expect(order).toEqual([ID(59), ID(58)]);
+    });
+
+    it("calls back with null when it settles a player csst.at never loaded as one with no data", async () => {
+      handler = (_req, res, id) => void res.writeHead(200).end(skeleton(id));
+      const settled: string[] = [];
+      await scrapeCsstAtProfiles([ID(61)], 0, 0, (id, profile) => settled.push(`${id} ${profile}`));
+      expect(settled).toEqual([]); // asked again later
+      await scrapeCsstAtProfiles([ID(61)], 0, 0, (id, profile) => settled.push(`${id} ${profile}`));
+      expect(settled).toEqual([`${ID(61)} null`]);
+    });
+
+    it("is not stopped by a callback that throws", async () => {
+      handler = (_req, res, id) => void res.writeHead(200).end(page(id));
+      const r = await scrapeCsstAtProfiles([ID(62), ID(63)], 0, 0, () => {
+        throw new Error("listener bug");
+      });
+      expect([...r.profiles.keys()]).toEqual([ID(62), ID(63)]);
+      expect(r.status).toEqual(CSST_READY);
+    });
+  });
+
   it("reads the real profile page layout end to end", async () => {
     const fixture = readFileSync(join(__dirname, "..", "fixtures", "csst-profile-page.html"), "utf8");
     handler = (_req, res, id) => void res.writeHead(200).end(fixture.replaceAll("76561198000000001", id));

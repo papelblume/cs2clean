@@ -35,9 +35,10 @@ export interface LobbyAnswer {
 }
 
 /**
- * Answers for the given players. `onEarly` may be called once, before the lookup is finished, with the answers that are
- * already settled: the rest (the csst.at fallback can take a minute or more) is still out, and those players wait for
- * the returned list, which holds everyone's answer again.
+ * Answers for the given players. `onEarly` may be called any number of times, before the lookup is finished, with the
+ * answers that are already settled (first Leetify's, then each csst.at player's as it comes): the rest (the csst.at
+ * fallback can take a minute or more) is still out, and those players wait for the returned list, which holds
+ * everyone's answer again.
  */
 export type Lookup = (steamIds: string[], onEarly?: (answers: LobbyAnswer[]) => void) => Promise<LobbyAnswer[]>;
 

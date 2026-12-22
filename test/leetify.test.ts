@@ -213,6 +213,59 @@ describe("lookupLobby", () => {
         expect(early).toHaveLength(1);
       });
 
+      it("hands over each csst.at player as the fallback settles it, and doesn't answer them again at the end", async () => {
+        let settle!: (id: string, p: LeetifyProfile | null) => void;
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => (release = resolve));
+        const scrape = async (_ids: string[], _d?: number, _w?: number, onSettled?: (id: string, p: LeetifyProfile | null) => void): Promise<CsstScrape> => {
+          settle = onSettled!;
+          await gate;
+          // ID(3) is only in the returned list: a fallback that doesn't report one by one still works.
+          return { profiles: new Map([[ID(2), AVERAGE()], [ID(3), HIGH()]]), status: CSST_READY };
+        };
+        const early: LobbyAnswer[][] = [];
+        const sources: [string, string | null][] = [];
+        const done = lookupLobby(new LeetifyClient("k", fake({ [ID(1)]: HIGH() }).fetchImpl), [ID(1), ID(2), ID(3), ID(4)], {
+          scrape,
+          onEarly: (a) => early.push(a),
+          onSource: (id, s) => sources.push([id, s]),
+        });
+        await tick();
+        expect(early.map((a) => a.map((x) => x.steamId))).toEqual([[ID(1)]]); // Leetify's
+
+        settle(ID(2), AVERAGE());
+        expect(early[1].map((a) => [a.steamId, a.classification])).toEqual([[ID(2), "NORMAL"]]);
+        expect(early[1][0].note).toMatch(/csst\.at/);
+        settle(ID(4), null);
+        expect(early[2][0]).toMatchObject({ steamId: ID(4), classification: "INSUFFICIENT_DATA", note: "Not on Leetify, or the profile isn't public" });
+        expect(early[2][0].recheckAfterMs).toBeUndefined(); // csst.at really has nothing: settled for good
+        settle(ID(2), null); // a second report for the same player changes nothing
+        expect(early).toHaveLength(3);
+
+        release();
+        const out = await done;
+        expect(out.map((a) => [a.steamId, a.classification])).toEqual([[ID(1), "HIGH"], [ID(2), "NORMAL"], [ID(3), "HIGH"], [ID(4), "INSUFFICIENT_DATA"]]);
+        expect(early).toHaveLength(3); // ID(3) wasn't reported early, and isn't now
+        expect(sources.filter(([id]) => id === ID(2))).toEqual([[ID(2), "scrape"]]); // once, not again at the end
+        expect(sources.filter(([id]) => id === ID(3))).toEqual([[ID(3), "scrape"]]);
+        expect(sources.filter(([id]) => id === ID(4))).toEqual([[ID(4), null]]);
+      });
+
+      it("keeps the answer of a player csst.at settled even if the fallback fails for the rest", async () => {
+        let settle!: (id: string, p: LeetifyProfile | null) => void;
+        const scrape = async (_ids: string[], _d?: number, _w?: number, onSettled?: (id: string, p: LeetifyProfile | null) => void): Promise<CsstScrape> => {
+          settle = onSettled!;
+          settle(ID(2), null);
+          return { profiles: new Map(), status: { state: "unavailable", problem: "blocked", reason: "csst.at turned the request away", detail: null } };
+        };
+        const out = await lookupLobby(new LeetifyClient("k", fake({}).fetchImpl), [ID(2), ID(3)], { scrape });
+        // csst.at answered "nothing" for ID(2) before it turned away: that stays a plain answer, not "couldn't check"
+        expect(out[0]).toMatchObject({ classification: "INSUFFICIENT_DATA", note: "Not on Leetify, or the profile isn't public" });
+        expect(out[0].transient).toBeUndefined();
+        expect(out[0].recheckAfterMs).toBeUndefined();
+        expect(out[1]).toMatchObject({ transient: true }); // the one it never answered for is asked again
+      });
+
       it("includes a temporary failure among the early answers, so the caller can tell it from 'still out'", async () => {
         const sc = slowScraper({});
         const early: LobbyAnswer[][] = [];

@@ -136,6 +136,34 @@ describe("LobbyService", () => {
       expect(lookup).toHaveBeenCalledTimes(1); // nobody is asked twice
     });
 
+    it("shows each early answer as it comes, when the lookup hands them over one by one", async () => {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let early!: (a: LobbyAnswer[]) => void;
+      const lookup = vi.fn(async (ids: string[], onEarly?: (a: LobbyAnswer[]) => void) => {
+        early = onEarly!;
+        await gate;
+        return ids.map(ok);
+      });
+      let changes = 0;
+      const lobby = new LobbyService(lookup, () => changes++, { debounceMs: 10 });
+      lobby.setMatch(match(A, B, C));
+      await vi.advanceTimersByTimeAsync(20);
+      expect(lobby.rows().map((r) => r.status)).toEqual(["loading", "loading", "loading"]);
+
+      early([ok(B)]);
+      expect(lobby.rows().map((r) => r.status)).toEqual(["loading", "ok", "loading"]);
+      const afterFirst = changes;
+      early([ok(A)]);
+      expect(lobby.rows().map((r) => r.status)).toEqual(["ok", "ok", "loading"]);
+      expect(changes).toBeGreaterThan(afterFirst); // the window was told each time
+
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(lobby.rows().map((r) => r.status)).toEqual(["ok", "ok", "ok"]);
+      expect(lookup).toHaveBeenCalledTimes(1);
+    });
+
     it("leaves a temporary failure to the final answers: no 'error' row, no retry timer, until they arrive", async () => {
       const { lookup, release } = slowLookup((ids) => [limited(ids[0], 5000)], (ids) => [limited(ids[0], 5000), ok(ids[1])]);
       const lobby = new LobbyService(lookup, () => {}, { debounceMs: 10 });

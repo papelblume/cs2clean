@@ -192,6 +192,10 @@ that alone is enough: no browser, no `cf_clearance` cookie, no helper process. I
   the first light request). The skeleton rounds below are only reached when the light request doesn't answer. A 403 turns the light
   request off for 10 minutes; a rate limit or a Cloudflare check ends the scrape, since the page would get the same.
   `CS2CLEAN_CSST_FRAGMENTS=0` asks only for pages. A light answer shortens the pause before the next player to a quarter.
+  Each player is reported as soon as csst.at has settled them (`onSettled` in `scrapeCsstAtProfiles`: their profile, or null when csst.at
+  has nothing on them; not for a failure or a player not loaded yet), and `lookupLobby` hands that answer to the lobby through `onEarly` at once,
+  so a lobby of nine doesn't wait for the last player (or for a skeleton's second round) to show the first eight. The lobby's final list
+  has them again, unchanged: a player settled early isn't answered twice.
 - The request is the one a browser makes to open the player's profile page: `GET /profile/<steamid>`, with no headers of
   our own (the impersonated Chrome sends a page navigation). The Leetify stats are in that page, and `parseCsstAtHtml()`
   reads them. Until December 2026 csst.at loaded them with a second request, `GET /<steamid>/leetify-extra` (HTMX), and

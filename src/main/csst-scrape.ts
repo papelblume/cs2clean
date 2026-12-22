@@ -65,6 +65,12 @@ function unavailable(problem: CsstProblem, reason: string, detail: string | null
 }
 
 /** What a lobby lookup gets back: the profiles that were found, and whether the fallback itself worked. */
+/**
+ * Called as soon as csst.at has settled a player: with their profile, or with null when csst.at has no data on them (a final
+ * answer, not a failure). Not called for a player csst.at couldn't answer for, or that it hadn't loaded yet.
+ */
+export type CsstOnSettled = (steamId: string, profile: LeetifyProfile | null) => void;
+
 export interface CsstScrape {
   profiles: Map<string, LeetifyProfile>;
   status: CsstStatus;
@@ -405,7 +411,20 @@ async function fetchProfilePage(w: WreqModule, steamId: string): Promise<PlayerR
  * Fetches the given players from csst.at, one at a time with `delayMs` between two players. Always resolves:
  * `profiles` holds the players it found, `status` says whether the fallback itself worked, and when it didn't, why.
  */
-export async function scrapeCsstAtProfiles(steamIds: string[], delayMs = SCRAPE_DELAY_MS, loadingWaitMs = LOADING_RETRY_MS): Promise<CsstScrape> {
+export async function scrapeCsstAtProfiles(
+  steamIds: string[],
+  delayMs = SCRAPE_DELAY_MS,
+  loadingWaitMs = LOADING_RETRY_MS,
+  onSettled?: CsstOnSettled,
+): Promise<CsstScrape> {
+  /** A listener's bug is not a failed scrape. */
+  const settled = (id: string, profile: LeetifyProfile | null) => {
+    try {
+      onSettled?.(id, profile);
+    } catch (e) {
+      debug("csst", "onSettled threw:", errText(e));
+    }
+  };
   const profiles = new Map<string, LeetifyProfile>();
   if (steamIds.length === 0) return { profiles, status: CSST_READY };
   try {
@@ -433,8 +452,11 @@ export async function scrapeCsstAtProfiles(steamIds: string[], delayMs = SCRAPE_
         } else if (r.profile) {
           profiles.set(id, r.profile);
           loadingRounds.delete(id);
+          settled(id, r.profile);
         } else if (r.loading) {
           stillLoading.push(id);
+        } else {
+          settled(id, null); // csst.at has nothing on this player: final
         }
         // A light answer is a small request: the pause between players can be shorter.
         if (i < pending.length - 1 && delayMs > 0 && !siteDown) await sleep(r.light ? Math.round(delayMs / 4) : delayMs);
@@ -445,8 +467,10 @@ export async function scrapeCsstAtProfiles(steamIds: string[], delayMs = SCRAPE_
     // fills in (no Leetify data, a private profile) is settled as no data after LOADING_GIVE_UP_ROUNDS such lookups.
     for (const id of pending) {
       const rounds = (loadingRounds.get(id) ?? 0) + 1;
-      if (rounds >= LOADING_GIVE_UP_ROUNDS) loadingRounds.delete(id);
-      else {
+      if (rounds >= LOADING_GIVE_UP_ROUNDS) {
+        loadingRounds.delete(id);
+        settled(id, null);
+      } else {
         loadingRounds.set(id, rounds);
         notLoaded.set(id, "csst.at hasn't loaded this player's Leetify stats yet");
       }
