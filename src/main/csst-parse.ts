@@ -69,6 +69,17 @@ export function csstLeetifyLoading(html: string, steamId: string): boolean {
   return new RegExp(`\\bhx-get="/${escapeRegExp(steamId)}/leetify(?:\\?[^"]*)?"`).test(html);
 }
 
+/**
+ * csst.at's answer to the light request (GET /<steamid>/leetify-extra) for a player it has no Leetify data on: an element
+ * with nothing in it (86 bytes, the empty `leetify-extra-meta` span), or nothing at all. Not text such as "loading", and not
+ * an element that loads something (hx-get, hx-trigger, ...): those mean csst.at isn't done. Treated as final.
+ */
+export function csstEmptyFragment(html: string): boolean {
+  if (html.length > 1000) return false;
+  if (/\bhx-(?:get|post|trigger)=|\b(?:sse|ws)-connect=/i.test(html)) return false;
+  return html.replace(/<[^>]*>/g, "").trim() === "";
+}
+
 /** What kind of page this is, to tell "csst.at has no Leetify data on this player" from "csst.at changed its layout". */
 export function csstPageKind(html: string, steamId: string): CsstPageKind {
   if (new RegExp(`\\bid="(?:section-leetify|leetify-[a-z-]+)-${escapeRegExp(steamId)}"|\\bdata-slot="leetify"`).test(html)) return "leetify";

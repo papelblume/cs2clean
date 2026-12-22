@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { csstLeetifyLoading, csstPageKind, parseCsstAtHtml } from "../src/main/csst-parse";
+import { csstEmptyFragment, csstLeetifyLoading, csstPageKind, parseCsstAtHtml } from "../src/main/csst-parse";
 
 const ID = "76561198000000001";
 
@@ -84,5 +84,22 @@ describe("csstLeetifyLoading (csst.at's page before it has Leetify's stats for t
     expect(csstLeetifyLoading(PAGE, ID)).toBe(false);
     expect(csstLeetifyLoading(`<div hx-get="/${ID}/leetify-matches"></div><div hx-get="/${ID}/leetify-extra"></div>`, ID)).toBe(false);
     expect(csstLeetifyLoading(skeleton, "76561198000000002")).toBe(false);
+  });
+});
+
+describe("csstEmptyFragment (csst.at's light answer for a player it has no Leetify data on)", () => {
+  it("is true for nothing, and for an element with nothing in it", () => {
+    expect(csstEmptyFragment("")).toBe(true);
+    expect(csstEmptyFragment(" \n")).toBe(true);
+    expect(csstEmptyFragment(`<span id="leetify-extra-meta-${ID}" hidden="" class="animate-in"></span>`)).toBe(true);
+    expect(csstEmptyFragment(`<!-- none --><div id="x"> </div>`)).toBe(true);
+  });
+
+  it("is false for text, for a loader, for stats and for a page", () => {
+    expect(csstEmptyFragment("<div>loading</div>")).toBe(false);
+    expect(csstEmptyFragment(`<div id="section-leetify-${ID}" hx-get="/${ID}/leetify-extra" hx-trigger="load"></div>`)).toBe(false);
+    expect(csstEmptyFragment(`<span hx-trigger="load delay:2s"></span>`)).toBe(false);
+    expect(csstEmptyFragment(PAGE)).toBe(false);
+    expect(csstEmptyFragment(`<div>${" ".repeat(2000)}</div>`)).toBe(false); // too big to be the empty element
   });
 });

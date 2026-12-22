@@ -9,7 +9,8 @@
 //  - GET /<steamid>/leetify-extra, which is what a script on the player's profile page asks for: just the Leetify
 //    numbers (about 30 KB). csst.at answers it only to requests that look like a script's (XHR headers: Accept */*,
 //    Sec-Fetch-Mode cors ...), and turned down the page-navigation headers wreq-js sends by default (HTTP 403, December
-//    2026). When it doesn't give numbers, for any reason, the page is asked.
+//    2026). An empty answer means csst.at has no Leetify data on the player: final. When it gives neither numbers nor
+//    that (text, a loader, a refusal, an error), the page is asked.
 //  - GET /profile/<steamid>, which Chrome sends as a page navigation. The Leetify stats are in that page (320 to 640 KB),
 //    unless csst.at hasn't fetched them yet: then the page is a skeleton (see csstLeetifyLoading).
 // parseCsstAtHtml() turns either answer into a LeetifyProfile.
@@ -27,7 +28,7 @@ import { appendFileSync, existsSync, mkdirSync, renameSync, statSync } from "fs"
 import { tmpdir } from "os";
 import { join } from "path";
 import type * as Wreq from "wreq-js";
-import { csstLeetifyLoading, csstPageKind, parseCsstAtHtml } from "./csst-parse";
+import { csstEmptyFragment, csstLeetifyLoading, csstPageKind, parseCsstAtHtml } from "./csst-parse";
 import type { LeetifyProfile } from "./leetify";
 import { debug, warn } from "./logger";
 
@@ -321,8 +322,8 @@ const xhrHeaders = (steamId: string): Record<string, string> => ({
 });
 
 /**
- * The light way: only the Leetify numbers, asked as the page's own script asks. Null when this didn't give numbers (an
- * answer without them, a refusal, an error): the caller asks for the page, which knows more (a skeleton, no data, a
+ * The light way: only the Leetify numbers, asked as the page's own script asks. An empty answer is "no data" (profile
+ * null). Null when this gave neither numbers nor that (an answer without them, a refusal, an error): the caller asks for the page, which knows more (a skeleton, no data, a
  * block) and reports it. Only a rate limit or a Cloudflare check ends it here: the page would get the same.
  */
 async function fetchFragment(w: WreqModule, steamId: string): Promise<PlayerResult | null> {
@@ -335,6 +336,12 @@ async function fetchFragment(w: WreqModule, steamId: string): Promise<PlayerResu
     if (res.status === 200) {
       const profile = parseCsstAtHtml(body, steamId);
       if (profile) return { profile, light: true };
+      // Nothing in it at all: csst.at has no Leetify data on this player (it has answered that way for every such player
+      // seen, and loaded the real stats for the others on the first request). Final: no page, no second round.
+      if (csstEmptyFragment(body)) {
+        debug("csst", steamId, "→ the fragment is empty: csst.at has no Leetify data on this player");
+        return { profile: null, light: true };
+      }
       debug("csst", steamId, "→ the fragment has no stats; it starts:", body.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 120) || "(empty)");
       return null;
     }

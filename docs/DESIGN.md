@@ -186,7 +186,10 @@ that alone is enough: no browser, no `cf_clearance` cookie, no helper process. I
 - Two ways to ask, the light one first. `GET /<steamid>/leetify-extra` is what a script on the profile page asks for: only the
   Leetify numbers (about 30 KB, ~150 ms), sent with an XHR's headers (`HX-*`, `Accept: */*`, `Sec-Fetch-Mode: cors`, `-Dest: empty`,
   `-Site: same-origin`; csst.at answers the page-navigation headers wreq-js sends by default with 403 since December 2026). When it
-  doesn't give numbers, for any reason (an answer without them, 403, an error), the page is asked as below. A 403 turns the light
+  doesn't give numbers, for any reason (an answer with text but no numbers, 403, an error), the page is asked as below. An
+  empty answer (nothing in it but an empty element, 86 bytes: `csstEmptyFragment()`) means csst.at has no Leetify data on the
+  player, and is final: no page, no second round (every player seen answered that way, and csst.at loaded the others' stats on
+  the first light request). The skeleton rounds below are only reached when the light request doesn't answer. A 403 turns the light
   request off for 10 minutes; a rate limit or a Cloudflare check ends the scrape, since the page would get the same.
   `CS2CLEAN_CSST_FRAGMENTS=0` asks only for pages. A light answer shortens the pause before the next player to a quarter.
 - The request is the one a browser makes to open the player's profile page: `GET /profile/<steamid>`, with no headers of

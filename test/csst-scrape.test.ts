@@ -357,6 +357,23 @@ describe("scrapeCsstAtProfiles: the light request (GET /<steamid>/leetify-extra)
     expect(requests).toHaveLength(1);
   });
 
+  it("takes an empty light answer as no data, without opening the page or asking again", async () => {
+    fragmentHandler = (_req, res, id) => void res.writeHead(200, { "content-type": "text/html" }).end(`<span id="leetify-extra-meta-${id}" hidden="" class="animate-in"></span>`);
+    const r = await scrapeCsstAtProfiles([ID(41), ID(42)], 0, 0);
+    expect(r.profiles.size).toBe(0);
+    expect(r.status).toEqual(CSST_READY);
+    expect(r.failed?.size ?? 0).toBe(0);
+    expect(fragmentRequests).toHaveLength(2); // one each, no second round
+    expect(requests).toHaveLength(0);
+  });
+
+  it("doesn't take a light answer that loads something for an empty one: that is csst.at not being done", async () => {
+    fragmentHandler = (_req, res, id) => void res.writeHead(200, { "content-type": "text/html" }).end(`<div id="x" hx-get="/${id}/leetify-extra" hx-trigger="load"></div>`);
+    const r = await scrapeCsstAtProfiles([ID(43)], 0);
+    expect([...r.profiles.keys()]).toEqual([ID(43)]); // the page had them
+    expect(requests).toHaveLength(1);
+  });
+
   it("asks for the page when the light request is turned down with 403, and doesn't try it again for a while", async () => {
     fragmentHandler = (_req, res) => void res.writeHead(403).end();
     const r = await scrapeCsstAtProfiles([ID(33), ID(34)], 0);
