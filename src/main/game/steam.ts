@@ -557,7 +557,7 @@ export class SteamSource extends GameSource {
     return [
       `game state feed: ${feed}; map: ${g?.map ?? "-"}, mode: ${g?.mode ?? "-"}, phase: ${g?.phase ?? "-"}`,
       `map up: ${this.mapSince != null ? Math.round((this.now - this.mapSince) / 1000) + " s" : "-"}; good reads of Steam's list since: ${this.scansInMap}; players listed by Steam: ${this.listed ? "yes" : "no"}; notice: ${notice}`,
-      `GetPersonaState() says: ${personaStateName(this.personaState)} (it has been seen to say Online in every state: see the raw values)`,
+      `your Steam status (GetFriendPersonaState(you)): ${personaStateName(this.personaState)}`,
       `players known: ${this.players.length} (from the list or friends), ${this.manual.length} added by hand`,
       `raw values of ISteamFriends' read-only calls, last read:`,
       ...(this.rawFriends.length ? this.rawFriends.map((l) => `  ${l}`) : ["  none yet"]),

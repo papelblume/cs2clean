@@ -1,8 +1,9 @@
-// What Steam's own files say about the status you set (Online, Away, Invisible ...), for diagnostics: the
-// ISteamFriends call that should tell it has been seen to say "Online" in every state. Steam keeps the last status you
-// chose in userdata/<account>/config/localconfig.vdf ("PersonaStateDesired"), and whether it is in Offline mode in
-// config/loginusers.vdf ("WantsOfflineMode"). Steam writes those files now and then, not when you change the status,
-// so a value can lag: the lines say how long ago the file was saved. No names, no account numbers, no Steam IDs.
+// What Steam's own files say about the status you set (Online, Away, Invisible ...), for diagnostics, to cross-check
+// GetFriendPersonaState(you). Steam keeps it in userdata/<account>/config/localconfig.vdf: a "FriendStoreLocalPrefs_<account>"
+// entry holding JSON with "ePersonaState" (seen in December 2026), or an older "PersonaStateDesired" key; and whether it
+// is in Offline mode in config/loginusers.vdf ("WantsOfflineMode"). Steam writes those files now and then, not when you
+// change the status, so a value can lag: the lines say how long ago the file was saved. No names, no account numbers, no
+// Steam IDs.
 
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -42,9 +43,12 @@ export function readStatusFiles(root: string, localSteamId?: string | null, now 
     const file = join(root, "userdata", dir, "config", "localconfig.vdf");
     if (!existsSync(file)) return void lines.push(`${label}: not found`);
     try {
-      const value = /"PersonaStateDesired"\s+"(-?\d+)"/i.exec(readFileSync(file, "utf8"))?.[1];
+      const text = readFileSync(file, "utf8");
       const saved = `file last saved ${ago(now - statSync(file).mtimeMs)}`;
-      lines.push(value === undefined ? `${label}: PersonaStateDesired not found, ${saved}` : `${label}: PersonaStateDesired = ${value} (${personaStateName(Number(value))}), ${saved}`);
+      // In the vdf the JSON's quotes are escaped: "{\"ePersonaState\":1,...}".
+      const key = /\\"ePersonaState\\"\s*:\s*(-?\d+)/.exec(text) ? "ePersonaState" : "PersonaStateDesired";
+      const value = (key === "ePersonaState" ? /\\"ePersonaState\\"\s*:\s*(-?\d+)/ : /"PersonaStateDesired"\s+"(-?\d+)"/i).exec(text)?.[1];
+      lines.push(value === undefined ? `${label}: no ePersonaState or PersonaStateDesired found, ${saved}` : `${label}: ${key} = ${value} (${personaStateName(Number(value))}), ${saved}`);
     } catch {
       lines.push(`${label}: can't be read`);
     }

@@ -62,7 +62,11 @@ export interface CoplayResult {
   /** Friends playing CS2 now. Steam leaves friends out of the players list, so a friend in your match
    * (often your party) is only found here. Missing on older app builds. */
   friends?: FriendInGame[];
-  /** The status you set in Steam (EPersonaState: 1 Online ... 7 Invisible); missing when Steam didn't say. Steam doesn't add players to its list while you are Invisible. */
+  /**
+   * The status you set in Steam (EPersonaState: 1 Online ... 7 Invisible) as GetFriendPersonaState(you) says (slot 6);
+   * missing when our Steam ID isn't known or Steam didn't say. (GetPersonaState(), slot 2, says Online in every state.)
+   * Steam doesn't add players to its list while you are Invisible.
+   */
   personaState?: number;
   /** The raw values of ISteamFriends' read-only calls, one line each, for diagnostics: numbers only, no names, no Steam IDs. */
   raw?: string[];
@@ -197,11 +201,15 @@ export function readCoplay(localSteamId?: string | null): CoplayResult {
     if (!friends) throw new CoplayError("This Steam version doesn't offer the players list interface.");
 
     const localName = (call(friends, 0, P.personaName) as string | null) || null;
-    // ISteamFriends slot 2, next to GetPersonaName. Anything outside EPersonaState is taken for a wrong slot, not a status.
+    // Our own status: ISteamFriends::GetFriendPersonaState(our SteamID), slot 6. (GetPersonaState(), slot 2, was seen to say
+    // Online whether the player was Online, Away, Invisible or Offline; slot 6 said Invisible.) Anything outside
+    // EPersonaState is taken for a wrong slot, not a status.
     let personaState: number | undefined;
     try {
-      const n = call(friends, 2, P.personaState) as number;
-      if (Number.isInteger(n) && n >= 0 && n < PERSONA_NAMES.length) personaState = n;
+      if (localSteamId && /^\d{17}$/.test(localSteamId)) {
+        const n = call(friends, 6, P.friendState, BigInt(localSteamId)) as number;
+        if (Number.isInteger(n) && n >= 0 && n < PERSONA_NAMES.length) personaState = n;
+      }
     } catch {
       /* the list can be read without it */
     }
@@ -261,12 +269,12 @@ export function readCoplay(localSteamId?: string | null): CoplayResult {
       }
     };
     rawLine("slot 0 GetPersonaName(): length in characters", () => String(call(friends, 0, P.personaName) ?? "").length);
-    rawLine("slot 2 GetPersonaState()", () => call(friends, 2, P.personaState), personaStateName);
+    rawLine("slot 2 GetPersonaState() (not reliable: says Online in every state)", () => call(friends, 2, P.personaState), personaStateName);
     rawLine("slot 3 GetFriendCount(0x4, immediate friends)", () => call(friends, 3, P.friendCount, FRIEND_FLAG_IMMEDIATE));
     rawLine("slot 3 GetFriendCount(0xffff, all)", () => call(friends, 3, P.friendCount, 0xffff));
     if (localSteamId && /^\d{17}$/.test(localSteamId)) {
       const me = BigInt(localSteamId);
-      rawLine("slot 6 GetFriendPersonaState(you)", () => call(friends, 6, P.friendState, me), personaStateName);
+      rawLine("slot 6 GetFriendPersonaState(you) (the one that follows your status)", () => call(friends, 6, P.friendState, me), personaStateName);
       rawLine("slot 46 GetFriendRichPresenceKeyCount(you)", () => call(friends, 46, P.presenceKeys, me));
     } else {
       raw.push("slot 6 GetFriendPersonaState(you) = not asked: your Steam ID isn't known");

@@ -510,6 +510,13 @@ describe("our own Steam ID and whether CS2 runs", () => {
     expect(parseLoginUsers("")).toBeNull();
   });
 
+  it("reads the account signed in last by its timestamp when loginusers.vdf has no MostRecent (Steam of December 2026)", () => {
+    const one = `"users"\n{\n\t"76561198000000003"\n\t{\n\t\t"AccountName"\t\t"x"\n\t\t"RememberPassword"\t\t"1"\n\t\t"timestamp"\t\t"1797905777"\n\t}\n}`;
+    expect(parseLoginUsers(one)).toBe("76561198000000003");
+    const two = one.replace("}\n}", `}\n\t"76561198000000004"\n\t{\n\t\t"timestamp"\t\t"1797999999"\n\t}\n}`);
+    expect(parseLoginUsers(two)).toBe("76561198000000004");
+  });
+
   it("asks tasklist on Windows and pgrep elsewhere", async () => {
     const fake = (stdout: string, code?: number | string) => (_c: string, _a: string[], _o: unknown, cb: (e: any, out: string) => void) =>
       cb(code === undefined ? null : Object.assign(new Error("x"), { code }), stdout);
@@ -602,7 +609,7 @@ describe("SteamSource: a map Steam lists no players for, and players added by ha
     expect(matches.at(-1)).toMatchObject({ rosterInvisible: false, rosterUnavailable: false }); // not yet: Steam may be slow
     await hold(community, 10_000);
     expect(matches.at(-1)).toMatchObject({ rosterInvisible: true, rosterUnavailable: false });
-    expect(src.diagnostics()).toContain("GetPersonaState() says: Invisible");
+    expect(src.diagnostics()).toContain("your Steam status (GetFriendPersonaState(you)): Invisible");
     expect(src.diagnostics()).toContain("notice: you are Invisible");
     expect(src.diagnostics()).toContain("status Invisible");
     src.stop();
@@ -640,7 +647,7 @@ describe("SteamSource: a map Steam lists no players for, and players added by ha
     const text = src.diagnostics();
     expect(text).toContain("raw values of ISteamFriends' read-only calls, last read:\n  slot 2 GetPersonaState() = 1 (Online)\n  slot 6 GetFriendPersonaState(you) = 0 (Offline)");
     expect(text).toContain("what Steam's own files say about the status:\n  localconfig.vdf: PersonaStateDesired = 7 (Invisible), file last saved 2 min ago");
-    expect(text).toContain("GetPersonaState() says: Online");
+    expect(text).toContain("your Steam status (GetFriendPersonaState(you)): Online");
     src.stop();
   });
 

@@ -84,8 +84,18 @@ export function steamPath(): string | null {
  * says anything, so we are not "no Steam ID" while the game-state feed is still silent.
  */
 export function parseLoginUsers(vdf: string): string | null {
-  for (const m of vdf.matchAll(/"(7656\d{13})"\s*\{([^}]*)\}/g)) if (/"MostRecent"\s+"1"/i.test(m[2])) return m[1];
-  return null;
+  const users = [...vdf.matchAll(/"(7656\d{13})"\s*\{([^}]*)\}/g)];
+  for (const m of users) if (/"MostRecent"\s+"1"/i.test(m[2])) return m[1];
+  // A file that says MostRecent "0" for everyone has no account signed in. One that has no MostRecent at all (seen with
+  // a single account, Steam of December 2026: just a "timestamp") is read by that: the account signed in last.
+  if (users.some((m) => /"MostRecent"/i.test(m[2]))) return null;
+  let best: string | null = null;
+  let bestAt = -1;
+  for (const m of users) {
+    const at = Number(/"timestamp"\s+"(\d+)"/i.exec(m[2])?.[1] ?? 0);
+    if (at > bestAt) [best, bestAt] = [m[1], at];
+  }
+  return best;
 }
 
 export function readActiveSteamId(): string | null {

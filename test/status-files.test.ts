@@ -27,6 +27,16 @@ const loginusers = (offline: string) => `"users"
 }
 `;
 
+/** The key Steam of December 2026 has: JSON in a string, its quotes escaped. */
+const localconfigPrefs = (state: string) => `"UserLocalConfigStore"
+{
+	"friends"
+	{
+		"FriendStoreLocalPrefs_39734273"		"{\\"ePersonaState\\":${state},\\"strNonFriendsAllowedToMsg\\":\\"\\"}"
+	}
+}
+`;
+
 const localconfig = (state: string | null) => `"UserLocalConfigStore"
 {
 \t"friends"
@@ -62,12 +72,20 @@ describe("readStatusFiles (what Steam's own files say about your status)", () =>
     ]);
   });
 
+  it("reads ePersonaState from the FriendStoreLocalPrefs entry Steam has now", () => {
+    writeFileSync(join(root, "config", "loginusers.vdf"), loginusers("0"));
+    account("39734273", localconfigPrefs("7"), 5_000);
+    expect(readStatusFiles(root, ME)[1]).toBe("localconfig.vdf: ePersonaState = 7 (Invisible), file last saved 5 s ago");
+    account("39734273", localconfigPrefs("1"), 5_000);
+    expect(readStatusFiles(root, ME)[1]).toBe("localconfig.vdf: ePersonaState = 1 (Online), file last saved 5 s ago");
+  });
+
   it("takes the account Steam signed in last when it doesn't know whose it is, and says when the key is missing", () => {
     writeFileSync(join(root, "config", "loginusers.vdf"), loginusers("1"));
     account("39734273", localconfig(null), 10_000);
     const lines = readStatusFiles(root, null);
     expect(lines[0]).toBe("loginusers.vdf: WantsOfflineMode = 1");
-    expect(lines[1]).toBe("localconfig.vdf: PersonaStateDesired not found, file last saved 10 s ago");
+    expect(lines[1]).toBe("localconfig.vdf: no ePersonaState or PersonaStateDesired found, file last saved 10 s ago");
   });
 
   it("lists every account folder when the account isn't known, without saying whose", () => {
