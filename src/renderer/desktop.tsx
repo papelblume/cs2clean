@@ -231,9 +231,16 @@ function MatchCard({ s }: { s: AppState }) {
           {s.game.source === "steam" && <RescanButton />}
         </p>
       )}
-      {s.game.rosterUnavailable && (
+      {(s.game.rosterUnavailable || s.game.rosterInvisible) && (
         <p className="notice small">
-          {s.game.rosterGaveUp ? (
+          {s.game.rosterInvisible ? (
+            <>
+              <strong>You're set to Invisible in Steam.</strong> While you're Invisible, Steam doesn't add this match's
+              players to its players list, so CS2Clean can't find them. Set your status to Online (or Away) in Steam, then
+              click Rescan. Or add the players you want to check below.
+              <RescanButton />
+            </>
+          ) : s.game.rosterGaveUp ? (
             <>
               <strong>Steam isn't listing this match's players.</strong> On a community server or an offline match that
               is normal: CS2 only tells Steam about matchmaking matches, so CS2Clean can't find the players by itself.
@@ -280,7 +287,7 @@ function MatchCard({ s }: { s: AppState }) {
         <div className="empty">
           <span className={s.game.running ? "pulse" : "idle"} />
           <p className="muted">
-            {s.game.rosterUnavailable ? "No players added yet."
+            {s.game.rosterUnavailable || s.game.rosterInvisible ? "No players added yet."
               : s.game.running ? "CS2 is running. The players appear here when a match loads." : "Waiting for CS2 to start."}
           </p>
         </div>

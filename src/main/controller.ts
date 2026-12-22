@@ -86,7 +86,7 @@ export class Controller extends EventEmitter<{ state: [AppState] }> {
       leetify: { hasKey: !!key, reachable: null, fallback: { working: null, reason: null } },
       steam: { hasKey: !!steamKey },
       notice: null,
-      game: { source: deps.source.kind, running: false, problem: null, hint: null, rosterUnavailable: false, rosterGaveUp: false },
+      game: { source: deps.source.kind, running: false, problem: null, hint: null, rosterUnavailable: false, rosterGaveUp: false, rosterInvisible: false },
       match: null,
       lobby: { rows: [], updatedAt: null, error: null, cycle: [] },
       overlay: { ...deps.overlay, siren: this.settings.siren ?? true },
@@ -399,9 +399,9 @@ export class Controller extends EventEmitter<{ state: [AppState] }> {
       // Game closed: hide the overlay if it's still open.
       this.state.overlay = { ...o, visible: false };
     }
-    const unavailable = m.rosterUnavailable === true, gaveUp = m.rosterGaveUp === true;
-    if (this.state.game.rosterUnavailable !== unavailable || this.state.game.rosterGaveUp !== gaveUp)
-      this.state.game = { ...this.state.game, rosterUnavailable: unavailable, rosterGaveUp: gaveUp };
+    const unavailable = m.rosterUnavailable === true, gaveUp = m.rosterGaveUp === true, invisible = m.rosterInvisible === true;
+    if (this.state.game.rosterUnavailable !== unavailable || this.state.game.rosterGaveUp !== gaveUp || this.state.game.rosterInvisible !== invisible)
+      this.state.game = { ...this.state.game, rosterUnavailable: unavailable, rosterGaveUp: gaveUp, rosterInvisible: invisible };
     this.lobby.setMatch(m.players.length > 0 ? m : null);
     this.lobby.setLocalSteamId(m.localSteamId);
   }

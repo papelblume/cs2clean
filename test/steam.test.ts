@@ -526,10 +526,10 @@ describe("SteamSource: a map Steam lists no players for, and players added by ha
   beforeEach(() => vi.useFakeTimers({ now: 1_800_000_000_000 }));
   afterEach(() => vi.useRealTimers());
 
-  function make(entries: () => CoplayEntry[]) {
+  function make(entries: () => CoplayEntry[], persona: () => number | undefined = () => undefined) {
     let push: (s: GameState) => void = () => {};
     const src = new SteamSource({
-      scan: async (): Promise<CoplayResult> => ({ localName: "Nova", entries: entries(), friends: [] }),
+      scan: async (): Promise<CoplayResult> => ({ localName: "Nova", entries: entries(), friends: [], personaState: persona() }),
       listen: (on) => ((push = on), () => {}),
       fastMs: 1000,
       slowMs: 10_000,
@@ -592,6 +592,47 @@ describe("SteamSource: a map Steam lists no players for, and players added by ha
     finish();
     await vi.advanceTimersByTimeAsync(10);
     expect(reads).toHaveLength(2); // not 8 s later
+    src.stop();
+  });
+
+  it("says you are Invisible 10 s into a map nobody is listed in, long before the 45 s notice, and says it's the status", async () => {
+    const { src, hold, matches } = make(() => [], () => 7);
+    src.start();
+    await hold(community, 5_000);
+    expect(matches.at(-1)).toMatchObject({ rosterInvisible: false, rosterUnavailable: false }); // not yet: Steam may be slow
+    await hold(community, 10_000);
+    expect(matches.at(-1)).toMatchObject({ rosterInvisible: true, rosterUnavailable: false });
+    expect(src.diagnostics()).toContain("your Steam status: Invisible");
+    expect(src.diagnostics()).toContain("notice: you are Invisible");
+    expect(src.diagnostics()).toContain("status Invisible");
+    src.stop();
+  });
+
+  it("never says Invisible for any other status, or when Steam doesn't say, or when Steam lists the players anyway", async () => {
+    for (const status of [undefined, 0, 1, 2, 3, 4, 5, 6]) {
+      const { src, hold, matches } = make(() => [], () => status);
+      src.start();
+      await hold(community, 20_000);
+      expect(matches.at(-1)).toMatchObject({ rosterInvisible: false });
+      src.stop();
+    }
+    const t = () => Math.floor(Date.now() / 1000);
+    const { src, hold, matches } = make(() => [1, 2, 3].map((n) => E(n, t() - 5)), () => 7);
+    src.start();
+    await hold(community, 20_000);
+    expect(matches.at(-1)).toMatchObject({ rosterInvisible: false }); // invisible, and Steam lists them: no notice
+    src.stop();
+  });
+
+  it("takes the Invisible notice back when you set your status to Online", async () => {
+    let status = 7;
+    const { src, hold, matches } = make(() => [], () => status);
+    src.start();
+    await hold(community, 20_000);
+    expect(matches.at(-1)).toMatchObject({ rosterInvisible: true });
+    status = 1;
+    await hold(community, 10_000);
+    expect(matches.at(-1)).toMatchObject({ rosterInvisible: false });
     src.stop();
   });
 

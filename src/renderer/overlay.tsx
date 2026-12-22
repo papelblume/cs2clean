@@ -101,6 +101,7 @@ function useSiren(s: AppState | null) {
 
 /** What the overlay says while there are no players: still waiting for Steam's list, or (a community server's players aren't listed) not coming. */
 function waitingText(s: AppState): string {
+  if (s.game.rosterInvisible) return "You're Invisible in Steam, so it doesn't list this match's players. Set your status to Online in Steam, then click Rescan in the CS2Clean window.";
   if (s.game.rosterGaveUp) return "Steam isn't listing this match's players (normal on a community server or offline match). Add players in the CS2Clean window.";
   if (s.game.rosterUnavailable) return "Steam hasn't listed the players yet. Still looking…";
   return "The players appear here when the match loads.";

@@ -1223,6 +1223,18 @@ describe("Controller", () => {
     expect(src.refreshed).toBe(1);
   });
 
+  it("passes on that Steam says the player is Invisible, and takes it back", async () => {
+    const src = new FakeSource();
+    const { c } = setup({}, src);
+    c.start();
+    expect(c.state.game.rosterInvisible).toBe(false);
+    src.send({ players: [], rosterInvisible: true });
+    expect(c.state.game.rosterInvisible).toBe(true);
+    src.send({ players: [] });
+    expect(c.state.game.rosterInvisible).toBe(false);
+    c.stop();
+  });
+
   it("makes a bug report text: version, system, and what the source saw", async () => {
     const src = new FakeSource();
     src.diagnostics = () => "reads of Steam's players list: 3";

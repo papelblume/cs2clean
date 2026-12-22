@@ -42,6 +42,8 @@ export interface MatchState {
   rosterUnavailable?: boolean;
   /** rosterUnavailable, and for a few minutes now: no longer "Steam may still be filling its list". */
   rosterGaveUp?: boolean;
+  /** Steam says the player is Invisible and lists nobody: Steam doesn't add a match's players to its list then. */
+  rosterInvisible?: boolean;
 }
 
 /** "skipped": beyond the first players of a big lobby, which are the only ones looked up (see main/lobby.ts). */
@@ -163,6 +165,8 @@ export interface AppState {
     rosterUnavailable: boolean;
     /** rosterUnavailable for a few minutes: the window stops saying Steam may still list the players. */
     rosterGaveUp: boolean;
+    /** Invisible in Steam, so Steam lists no players: the window says to set the status to Online. */
+    rosterInvisible: boolean;
   };
   match: { map: string | null; mode: string | null; phase: MatchPhase | null } | null;
   lobby: {

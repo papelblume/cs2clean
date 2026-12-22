@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newestFirst } from "../src/main/steam/coplay";
+import { PERSONA_INVISIBLE, newestFirst, personaStateName } from "../src/main/steam/coplay";
 
 describe("newestFirst (which of Steam's players list entries are kept)", () => {
   it("keeps the newest rows, newest first, whatever order Steam lists them in", () => {
@@ -20,5 +20,17 @@ describe("newestFirst (which of Steam's players list entries are kept)", () => {
     expect(newestFirst(rows, 300).map((r) => r.id)).toEqual(["b", "a"]);
     expect(rows.map((r) => r.id)).toEqual(["a", "b"]);
     expect(newestFirst([], 300)).toEqual([]);
+  });
+});
+
+describe("personaStateName (the status you set in Steam)", () => {
+  it("names Steam's states, and says so when it doesn't know one", () => {
+    expect(PERSONA_INVISIBLE).toBe(7);
+    expect(personaStateName(1)).toBe("Online");
+    expect(personaStateName(3)).toBe("Away");
+    expect(personaStateName(7)).toBe("Invisible");
+    expect(personaStateName(undefined)).toBe("unknown");
+    expect(personaStateName(null)).toBe("unknown");
+    expect(personaStateName(42)).toBe("unknown (42)");
   });
 });

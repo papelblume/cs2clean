@@ -161,6 +161,7 @@ Custom profile links (`steamcommunity.com/id/name`) work too.
 | Problem | Fix |
 |---------|-----|
 | "Steam didn't answer" | Make sure Steam is running and you're signed in, then click **Rescan** |
+| "You're set to Invisible in Steam" | Steam doesn't add a match's players to its players list while you're Invisible. Set your status to Online (or Away), then click **Rescan** |
 | "Steam hasn't listed this match's players yet" / "Steam isn't listing this match's players" | Normal on a community server or an offline match (see above). In a matchmaking match, click **Rescan**. If it stays empty, open Steam > View > Players during the warm-up: if that list is empty too, CS2 hasn't given Steam the players. If Steam lists them, click **Copy diagnostics** and attach the text to an issue |
 | A friend in your match is missing | The window says what would find them. See [Finding friends in your match](docs/FINDING-FRIENDS.md): run `status` in the console with CS2 launched with `-condebug`, or turn on Steam's debug port |
 | Steam's friends list window opens by itself | The app opens it when it needs it (see [Steam's debug port](docs/FINDING-FRIENDS.md#steams-debug-port-advanced)). Untick **Open Steam's friends list for me** in Settings to stop that |

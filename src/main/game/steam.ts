@@ -7,7 +7,7 @@
 
 import type { MatchState, RosterPlayer } from "../../shared/types";
 import type { LobbyPlayer, StatusBlock } from "../steam/console-log";
-import type { CoplayResult, FriendInGame } from "../steam/coplay";
+import { PERSONA_INVISIBLE, personaStateName, type CoplayResult, type FriendInGame } from "../steam/coplay";
 import type { FriendNames } from "../steam/friend-names";
 import { matchProfileFriends } from "../steam/miniprofile";
 import { matchLobbyNames, type NameCandidate } from "../steam/name-match";
@@ -81,10 +81,15 @@ const ROSTER_MIN_SCANS = 3;
 // A Premier player reported the notice in most of their matches, so "nobody listed after 45 s" can't be taken for
 // "community server": the window says "still looking" until the map has been up this long (rosterGaveUp).
 const ROSTER_GIVE_UP_MS = 180_000;
+// Steam says we are Invisible and still nobody is listed this long into the map: normally the list fills within a couple
+// of seconds, so this is the status, not a slow Steam (rosterInvisible).
+const ROSTER_INVISIBLE_GRACE_MS = 10_000;
 
 /** What one read of Steam's players list found: numbers only, kept for diagnostics(). */
 interface ScanNote extends CoplaySummary {
   mapAgeS: number | null;
+  /** The status set in Steam (EPersonaState), when it said. */
+  persona: number | null;
   total: number;
   truncated: boolean;
   picked: number;
@@ -95,7 +100,7 @@ const MAX_SCAN_NOTES = 30; // about four minutes of reads while a roster is miss
 function describeScan(n: ScanNote): string {
   const age = (s: number | null) => (s == null ? "-" : `${s} s`);
   return `map up ${age(n.mapAgeS)}: list ${n.total} entries${n.truncated ? " (cut)" : ""}, CS2 ${n.cs2} (newest ${age(n.newestCs2AgeS)} old), `
-    + `in window ${n.inWindow}, picked ${n.picked}, friends in CS2 ${n.friendsInCs2}`;
+    + `in window ${n.inWindow}, picked ${n.picked}, friends in CS2 ${n.friendsInCs2}, status ${personaStateName(n.persona)}`;
 }
 
 export class SteamSource extends GameSource {
@@ -143,6 +148,8 @@ export class SteamSource extends GameSource {
   private watchdog: NodeJS.Timeout | null = null;
   private scanning = false;
   private scanNotes: ScanNote[] = [];
+  /** The status set in Steam as of the last read (EPersonaState), when Steam said. */
+  private personaState: number | undefined;
   /**
    * True from stop() until the next start(). A scan or a friends-list try that is still out when the source is stopped
    * ends afterwards, and must not set the next one going: that would keep the loop alive for good.
@@ -286,6 +293,16 @@ export class SteamSource extends GameSource {
   private get rosterUnavailable(): boolean {
     return this.gsiLive && !!this.game?.map && this.mapSince != null && !this.listed
       && this.now - this.mapSince >= ROSTER_GRACE_MS && this.scansInMap >= ROSTER_MIN_SCANS;
+  }
+
+  /**
+   * Steam doesn't add a match's players to its list while we are Invisible, and says so on the first read: don't wait for
+   * rosterUnavailable's 45 s (and don't blame a community server). Only when nobody is listed 10 s into the map, so an
+   * Invisible status under which Steam still lists the players never shows it.
+   */
+  private get rosterInvisible(): boolean {
+    return this.personaState === PERSONA_INVISIBLE && this.gsiLive && !!this.game?.map && this.mapSince != null && !this.listed
+      && this.now - this.mapSince >= ROSTER_INVISIBLE_GRACE_MS && this.scansInMap >= 1;
   }
 
   /** rosterUnavailable for ROSTER_GIVE_UP_MS now: only then does the window blame the server and stop saying "still looking". */
@@ -444,6 +461,7 @@ export class SteamSource extends GameSource {
       const local = this.game?.localSteamId ?? this.deps.localSteamId?.() ?? null;
       const res = await this.deps.scan(local);
       this.localName = res.localName;
+      this.personaState = res.personaState;
       if (this.gsiLive && this.game?.map) this.scansInMap++;
       const pickOpts: PickOptions = {
         now: Math.floor(this.now / 1000),
@@ -507,6 +525,7 @@ export class SteamSource extends GameSource {
     const note: ScanNote = {
       ...sum,
       mapAgeS: this.mapSince != null ? Math.round((this.now - this.mapSince) / 1000) : null,
+      persona: res.personaState ?? null,
       total: res.total ?? res.entries.length,
       truncated: res.truncated === true,
       picked,
@@ -521,10 +540,11 @@ export class SteamSource extends GameSource {
   override diagnostics(): string {
     const g = this.game;
     const feed = this.gsiLive ? "live" : this.gsiAt === 0 ? "never heard from" : "silent";
-    const notice = this.rosterGaveUp ? "gave up" : this.rosterUnavailable ? "still looking" : "none";
+    const notice = this.rosterInvisible ? "you are Invisible" : this.rosterGaveUp ? "gave up" : this.rosterUnavailable ? "still looking" : "none";
     return [
       `game state feed: ${feed}; map: ${g?.map ?? "-"}, mode: ${g?.mode ?? "-"}, phase: ${g?.phase ?? "-"}`,
       `map up: ${this.mapSince != null ? Math.round((this.now - this.mapSince) / 1000) + " s" : "-"}; good reads of Steam's list since: ${this.scansInMap}; players listed by Steam: ${this.listed ? "yes" : "no"}; notice: ${notice}`,
+      `your Steam status: ${personaStateName(this.personaState)}`,
       `players known: ${this.players.length} (from the list or friends), ${this.manual.length} added by hand`,
       `reads of Steam's players list, oldest first:`,
       ...(this.scanNotes.length ? this.scanNotes.map((n) => `  ${describeScan(n)}`) : ["  none yet"]),
@@ -654,7 +674,7 @@ export class SteamSource extends GameSource {
   protected currentMatch(): MatchState {
     const localSteamId = this.game?.localSteamId ?? this.deps.localSteamId?.() ?? null;
     const roster = this.roster;
-    const base = { map: this.game?.map ?? null, mode: this.game?.mode ?? null, phase: this.game?.phase ?? null, localSteamId, rosterUnavailable: this.rosterUnavailable, rosterGaveUp: this.rosterGaveUp };
+    const base = { map: this.game?.map ?? null, mode: this.game?.mode ?? null, phase: this.game?.phase ?? null, localSteamId, rosterUnavailable: this.rosterUnavailable, rosterGaveUp: this.rosterGaveUp, rosterInvisible: this.rosterInvisible };
     // In a match: in a map by the game's own word, or Steam named players for the one it may be in.
     const inMatch = this.inMap && (roster.length > 0 || this.gsiLive);
     const me: RosterPlayer = { slot: 0, name: this.localName ?? "You", steamId: localSteamId, side: null, isLocal: true };

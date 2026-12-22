@@ -13,7 +13,7 @@
 // the declaration order in Valve's public Steamworks headers for these exact interface versions:
 //   ISteamClient  "SteamClient021":  0 CreateSteamPipe, 1 BReleaseSteamPipe, 2 ConnectToGlobalUser,
 //                                    4 ReleaseUser, 8 GetISteamFriends
-//   ISteamFriends "SteamFriends017": 0 GetPersonaName, 3 GetFriendCount, 4 GetFriendByIndex,
+//   ISteamFriends "SteamFriends017": 0 GetPersonaName, 2 GetPersonaState, 3 GetFriendCount, 4 GetFriendByIndex,
 //                                    7 GetFriendPersonaName, 8 GetFriendGamePlayed, 45 GetFriendRichPresence,
 //                                    46 GetFriendRichPresenceKeyCount, 47 GetFriendRichPresenceKeyByIndex,
 //                                    50 GetCoplayFriendCount, 51 GetCoplayFriend, 52 GetFriendCoplayTime,
@@ -62,6 +62,8 @@ export interface CoplayResult {
   /** Friends playing CS2 now. Steam leaves friends out of the players list, so a friend in your match
    * (often your party) is only found here. Missing on older app builds. */
   friends?: FriendInGame[];
+  /** The status you set in Steam (EPersonaState: 1 Online ... 7 Invisible); missing when Steam didn't say. Steam doesn't add players to its list while you are Invisible. */
+  personaState?: number;
   /** Our own rich presence (e.g. steam_player_group, the party), when Steam gives it. */
   localPresence?: Record<string, string>;
 }
@@ -81,6 +83,13 @@ export function newestFirst<T extends { time: number }>(rows: T[], limit: number
 
 const CLIENT_VERSION = "SteamClient021";
 const FRIENDS_VERSION = "SteamFriends017";
+
+/** EPersonaState: the status you set in Steam. */
+export const PERSONA_INVISIBLE = 7;
+const PERSONA_NAMES = ["Offline", "Online", "Busy", "Away", "Snooze", "Looking to trade", "Looking to play", "Invisible"];
+export function personaStateName(state: number | null | undefined): string {
+  return state == null ? "unknown" : (PERSONA_NAMES[state] ?? `unknown (${state})`);
+}
 
 /** Linux: steamclient.so of native Steam. Steam's folder is ~/.steam/debian-installation on Debian, Ubuntu, Linux
  * Mint, Pop!_OS and Zorin, and ~/.local/share/Steam everywhere else (Arch, Fedora, openSUSE, NixOS, SteamOS,
@@ -146,6 +155,7 @@ export function readCoplay(localSteamId?: string | null): CoplayResult {
     releaseUser: koffi.proto("void CS_ReleaseUser(void *self, int pipe, int user)"),
     getFriends: koffi.proto("void *CS_GetISteamFriends(void *self, int user, int pipe, const char *version)"),
     personaName: koffi.proto("const char *SF_GetPersonaName(void *self)"),
+    personaState: koffi.proto("int SF_GetPersonaState(void *self)"),
     friendName: koffi.proto("const char *SF_GetFriendPersonaName(void *self, uint64_t steamId)"),
     count: koffi.proto("int SF_GetCoplayFriendCount(void *self)"),
     // CSteamID results: hidden out-pointer on Windows (MSVC), plain uint64 return on Linux (see the header).
@@ -184,6 +194,14 @@ export function readCoplay(localSteamId?: string | null): CoplayResult {
     if (!friends) throw new CoplayError("This Steam version doesn't offer the players list interface.");
 
     const localName = (call(friends, 0, P.personaName) as string | null) || null;
+    // ISteamFriends slot 2, next to GetPersonaName. Anything outside EPersonaState is taken for a wrong slot, not a status.
+    let personaState: number | undefined;
+    try {
+      const n = call(friends, 2, P.personaState) as number;
+      if (Number.isInteger(n) && n >= 0 && n < PERSONA_NAMES.length) personaState = n;
+    } catch {
+      /* the list can be read without it */
+    }
     const n = call(friends, 50, P.count) as number;
     // First every entry's time (two calls each), then the app id and the name of the newest ones only.
     const rows: { id: bigint; time: number }[] = [];
@@ -227,7 +245,7 @@ export function readCoplay(localSteamId?: string | null): CoplayResult {
     } catch {
       /* keep what we have */
     }
-    return { localName, entries, total: n, truncated: n > MAX_READ, friends: inGame, localPresence };
+    return { localName, entries, total: n, truncated: n > MAX_READ, personaState, friends: inGame, localPresence };
   } finally {
     if (user) call(client, 4, P.releaseUser, pipe, user);
     call(client, 1, P.releasePipe, pipe);

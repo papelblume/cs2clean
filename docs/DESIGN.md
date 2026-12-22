@@ -67,7 +67,7 @@ interface AppState {
   leetify: { hasKey: boolean; reachable: boolean | null; fallback: { working: boolean | null; reason: string | null } };
   steam: { hasKey: boolean };
   notice: string | null;
-  game: { source: GameSourceKind; running: boolean; problem: string | null; hint: string | null; rosterUnavailable: boolean; rosterGaveUp: boolean };
+  game: { source: GameSourceKind; running: boolean; problem: string | null; hint: string | null; rosterUnavailable: boolean; rosterGaveUp: boolean; rosterInvisible: boolean };
   match: { map: string | null; mode: string | null; phase: MatchPhase | null } | null;
   lobby: { rows: LobbyRow[]; updatedAt: string | null; error: string | null; cycle: number[] };
   overlay: { hotkey: string; detailHotkey: string; cycleHotkey: string; previousHotkey: string; mode: "overwolf" | "window" | "none"; visible: boolean; view: "lobby" | "detail" | "player"; focusSlot: number | null; siren: boolean };
