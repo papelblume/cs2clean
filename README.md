@@ -65,7 +65,10 @@ Run the installer (it installs just for you, needs no administrator rights, and 
    ./cs2clean
    ```
 
-You need native Steam running and signed in, and an X11 session (Wayland is untested). Settings are kept in `~/.config/CS2Clean`.
+You need native Steam running and signed in. Settings are kept in `~/.config/CS2Clean`.
+
+**X11 and Wayland.** The overlay is a see-through window that has to stay on top of the game and let every click through. Only an X11 window can do that, so in a Wayland session CS2Clean starts itself again on X11 (through XWayland, which almost every Wayland session has) and the overlay works as it does on X11. Native Wayland has no way to do it: there CS2Clean has no in-game overlay, and says so in its window. To choose yourself, set `CS2CLEAN_OZONE_PLATFORM` to `x11`, `wayland` or `auto` (Electron's own choice), or start CS2Clean with `--ozone-platform=x11` or `--ozone-platform=wayland`.
+How the overlay stacks over a fullscreen game depends on your compositor. Run CS2 in "Fullscreen Windowed" (borderless) mode; if the overlay still hides behind the game, see [Troubleshooting](#troubleshooting).
 
 ## First run
 
@@ -170,6 +173,7 @@ Custom profile links (`steamcommunity.com/id/name`) work too.
 | Overlay not visible in CS2 | Make sure CS2 is in **Fullscreen Windowed** mode, not plain Fullscreen |
 | Leetify rate limits | Add a free Leetify API key (see [API keys](#api-keys)) |
 | "csst.at fallback unavailable" | The window gives the reason. Nothing else stops working: only players Leetify has no profile for can't be looked up on csst.at. Developers: see [the csst.at fallback](docs/DEVELOPMENT.md#the-csstat-fallback) |
+| Wayland: the overlay is behind the game, or the overlay keys do nothing | Run CS2 in "Fullscreen Windowed" mode. CS2Clean runs on X11 (XWayland) in a Wayland session, so the overlay keys work while the game, which normally runs on XWayland too, has the focus. If your compositor still hides the overlay, give the CS2Clean window a "keep above" rule (KDE: System Settings > Window Rules; GNOME: an "Always on top" extension). Copy diagnostics and `DEBUG=1` say which window system CS2Clean runs on |
 | `chrome-sandbox` error on Linux (common on Ubuntu 24.04 and derivatives) | See [Development](docs/DEVELOPMENT.md#linux-chrome-sandbox-error). For the tar.gz, run the same two commands on the `chrome-sandbox` file in the extracted folder |
 
 ## More documentation

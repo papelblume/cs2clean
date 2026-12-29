@@ -24,6 +24,7 @@ import type { AppState } from "../shared/types";
 import { Controller, type SettingsStore } from "./controller";
 import { checkCsst, configureCsst, onCsstStatus } from "./csst-scrape";
 import { keepClickThrough } from "./click-through";
+import { chooseDisplayBackend, relaunchArgs } from "./display-backend";
 import { ensurePortableDataDir, portableDataDir } from "./portable";
 import { noteUpdateCheck, readLastUpdateCheck, settingsFileStore, type KeyCrypto } from "./settings-file";
 import { checkForUpdate, OWNER, REPO } from "./update-checker";
@@ -39,7 +40,7 @@ import { installGsiConfig, newGsiToken, readActiveSteamId, startGsiServer } from
 import { steamStatusFiles } from "./steam/status-files";
 import { isCs2Running } from "./steam/process";
 import { cefHint, detectCef, findCs2ConsoleLog, friendsHint, profileFallbackWanted, systemCefIo, systemConsoleLog, type CefCapability, type ConsoleLogCapability } from "./steam/capabilities";
-import { warn } from "./logger";
+import { debug, warn } from "./logger";
 import { resizeOverlay } from "./overlay-window";
 import { MiniprofileStatus } from "./steam/miniprofile";
 import { watchStatusBlocks } from "./steam/console-log";
@@ -272,6 +273,9 @@ function setupOverlay(): AppState["overlay"] {
     });
     return { ...base, mode: "overwolf" };
   }
+  // Native Wayland can't give a window the position, the place on top of the game and the click-through an overlay needs.
+  if (display.backend === "wayland")
+    return { ...base, mode: "none", note: `No in-game overlay on native Wayland: a window there can't stay on top of the game or let clicks through (${display.reason}).` };
   // Our own see-through window on top of the game, with global hotkeys (registered by the controller).
   app.whenReady().then(() => createOverlayWindow());
   return { ...base, mode: "window" };
@@ -428,9 +432,17 @@ if (portableData && ensurePortableDataDir(portableData)) {
   app.setPath("sessionData", portableData);
 }
 
-if (!app.requestSingleInstanceLock()) {
+// Linux: in a Wayland session the app runs on X11 (XWayland), the only backend where the overlay can click through and
+// stay on top. Electron can only be told so on the command line, so it starts itself again, before it takes the lock.
+const display = chooseDisplayBackend(process.env, process.argv);
+if (display.action === "relaunch-x11") {
+  warn("display", "starting again on X11:", display.reason);
+  app.relaunch({ args: relaunchArgs(process.argv) });
+  app.exit(0);
+} else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  if (process.platform === "linux") debug("display", `${display.backend}: ${display.reason}`);
   app.on("second-instance", () => {
     if (desktop) {
       if (desktop.isMinimized()) desktop.restore();

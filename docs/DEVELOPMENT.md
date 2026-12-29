@@ -39,6 +39,16 @@ If the window says "csst.at fallback unavailable":
 - "asked for a browser check", "rate-limiting" or "refused" means csst.at turned the request away; it clears up by itself, and the lobby asks again after a minute.
 - "network library (wreq-js) couldn't be loaded" is a problem with this install: from a source checkout run `npm ci` again (wreq-js's native library is a separate per-platform package).
 
+## Linux: Wayland
+
+In a Wayland session the app starts itself again on X11 (`main/display-backend.ts`), so the terminal you started it from no longer shows its log: the second process is detached. To keep the log, start it on X11 yourself:
+
+```bash
+DEBUG=1 npm start -- --ozone-platform=x11
+```
+
+`CS2CLEAN_OZONE_PLATFORM=wayland npm start` runs it on native Wayland (no overlay window there).
+
 ## Linux: chrome-sandbox error
 
 If Electron refuses to start with a `chrome-sandbox` error (common on Ubuntu 24.04 and derivatives), grant the sandbox the permissions it needs:

@@ -187,6 +187,8 @@ export interface AppState {
     /** "overwolf": drawn in the game by Overwolf; "window": a see-through, click-through window on top of
      *  the game (needs CS2 in "Fullscreen Windowed"). */
     mode: "overwolf" | "window" | "none";
+    /** Why there is no overlay (mode "none"), when it is known. */
+    note?: string;
     visible: boolean;
     view: "lobby" | "detail" | "player";
     /** The slot of the player the "player" view shows; null when none (yet). */

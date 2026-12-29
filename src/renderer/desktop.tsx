@@ -264,7 +264,7 @@ function MatchCard({ s }: { s: AppState }) {
           {s.game.hint && <p className="muted small">{s.game.hint}</p>}
           <LobbyTable rows={rows} />
           {!checkedOnly && (<p className="muted small hint">
-            {s.overlay.mode === "none" ? null : (
+            {s.overlay.mode === "none" ? s.overlay.note ?? null : (
               <>In game, <kbd>{s.overlay.hotkey}</kbd> shows this list, <kbd>{s.overlay.detailHotkey}</kbd> the details
                 of flagged players, and <kbd>{s.overlay.cycleHotkey}</kbd> / <kbd>{s.overlay.previousHotkey}</kbd> step forward / back
                 through every player's details (yours included).

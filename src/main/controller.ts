@@ -5,6 +5,7 @@ import { EventEmitter } from "node:events";
 import { cleanHotkeys, DEFAULT_HOTKEYS, duplicateHotkey, HOTKEY_NAMES, hotkeyProblem, type HotkeyName, type Hotkeys } from "../shared/hotkeys";
 import { cycleStep, listOrder, visibleOrder } from "../shared/lobby-order";
 import { isSameMatch } from "../shared/match-identity";
+import { describeDisplay } from "./display-backend";
 import { pressViewKey } from "../shared/overlay-keys";
 import { MAX_MANUAL } from "../shared/lobby-size";
 import { parseSteamInput } from "../shared/steam-id";
@@ -287,6 +288,7 @@ export class Controller extends EventEmitter<{ state: [AppState] }> {
     const g = this.state.game;
     return [
       `CS2Clean ${this.state.version} on ${process.platform} ${process.arch}, ${new Date().toISOString()}`,
+      ...(process.platform === "linux" ? [`display: ${describeDisplay(process.env, process.argv)}`] : []),
       `source: ${g.source}, CS2 ${g.running ? "running" : "not running"}, problem: ${g.problem ?? "none"}`,
       this.deps.source.diagnostics(),
     ].filter(Boolean).join("\n");

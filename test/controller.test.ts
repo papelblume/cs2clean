@@ -1241,6 +1241,7 @@ describe("Controller", () => {
     const { c } = setup({}, src);
     const text = c.diagnostics();
     expect(text).toContain(`CS2Clean ${c.state.version} on ${process.platform}`);
+    if (process.platform === "linux") expect(text).toMatch(/\ndisplay: \w+ session, the app runs on /);
     expect(text).toContain("reads of Steam's players list: 3");
   });
 
