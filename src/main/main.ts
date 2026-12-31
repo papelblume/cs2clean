@@ -231,7 +231,7 @@ function load(win: BrowserWindow, page: "index" | "overlay") {
 
 function createDesktopWindow() {
   desktop = new BrowserWindow({
-    width: 600, height: 740, minWidth: 560, minHeight: 520,
+    width: 600, height: 740, minWidth: 590, minHeight: 520,
     title: "CS2Clean", backgroundColor: "#0d1014", show: false,
     icon: join(root, "assets", "icon.png"),
     autoHideMenuBar: true,
