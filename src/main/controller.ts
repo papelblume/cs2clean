@@ -13,6 +13,7 @@ import type { AppState, LobbyRow, MatchState } from "../shared/types";
 import type { GameSource } from "./game/source";
 import { LeetifyClient, LeetifyError, lookupLobby, type DataSource, type LookupOptions } from "./leetify";
 import { LobbyService, LookupBlocked, type LobbyAnswer, type LobbyOptions } from "./lobby";
+import { fetchCountries } from "./steam/countries";
 import { validateSteamKey } from "./steam/friends";
 import { lookupPlayerName } from "./steam/player-name";
 import { resolveVanity } from "./steam/vanity";
@@ -99,9 +100,10 @@ export class Controller extends EventEmitter<{ state: [AppState] }> {
     };
   }
 
-  /** A lobby with the options the controller gives it: the Steam key in use now, and notices for the window. */
+  /** A lobby with the options the controller gives it: the Steam key in use now, its calls, and notices for the window. */
   private createLobby(): LobbyService {
-    const lobbyOpts = { ...this.deps.lobby, steamApiKey: this.steamKey, onFriendshipError: (count: number) => this.update({ notice: `Steam Web API errors for ${count} player${count > 1 ? "s" : ""}: friendship groups unavailable.` }), onFriendshipKeyError: (msg: string) => this.update({ notice: "Your Steam Web API key is invalid or missing." }) };
+    const countries = (ids: string[], key: string) => fetchCountries(ids, key, this.deps.fetchImpl);
+    const lobbyOpts = { ...this.deps.lobby, steamApiKey: this.steamKey, countries, onFriendshipError: (count: number) => this.update({ notice: `Steam Web API errors for ${count} player${count > 1 ? "s" : ""}: friendship groups unavailable.` }), onFriendshipKeyError: (msg: string) => this.update({ notice: "Your Steam Web API key is invalid or missing." }) };
     return new LobbyService((ids, onEarly) => this.lookup(ids, onEarly), () => this.publish(), lobbyOpts);
   }
 

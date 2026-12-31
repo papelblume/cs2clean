@@ -22,6 +22,7 @@ A desktop companion and in-game overlay for CS2 that automatically checks player
 - **Player cards** — detailed view for each player: class, reputation score, reasons for flags, and (for public profiles) recent match history
 - **Ranks at a glance** — each player's Premier rating, FACEIT level and FACEIT Elo, shown right after their name in the window, the overlay list and the player cards
 - **Stats, not accusations** — each stat is rated Low, Medium or High, and the reputation score and overall class show how unusual a player's numbers look for their rank. One strong number alone never flags a player (see [How players are rated](#how-players-are-rated))
+- **Country flags (optional)** — with a Steam Web API key (see [API keys](#api-keys)), the flag of the country on a player's Steam profile is shown after their name, in the window, the overlay list and the player cards. It is what the player chose to show, not where they connect from
 - **Friend badges (optional)** — with a Steam Web API key (see [API keys](#api-keys)), players in your lobby who are friends on Steam share a colored bar and group badge, in the window and in the overlay. Friendships can run through a third player (A–B and B–C make a group of three), so the badge shows who is connected, not that everyone knows everyone
 - **Friends in your match** — Steam's "played with" list does not include players from your friends list, so the app attempts to find who you're playing with using three different methods. See [Finding friends in your match](#finding-friends-in-your-match)
 - **Configurable hotkeys** — all overlay keys can be changed in Settings
@@ -35,7 +36,7 @@ CS2Clean doesn't touch the game itself. In plain terms:
 
 - **No injection.** No code is injected into CS2, and nothing reads or changes its memory. The overlay is an ordinary transparent window kept on top of CS2.
 - **How it knows what's happening.** It uses Steam's players list and CS2's own *Game State Integration*, a feature Valve built into CS2 for apps like this. To use it, CS2Clean adds a small config file to CS2's `cfg` folder, and CS2 then sends basic match information (warm-up, live, the map) to the app on your own PC.
-- **What leaves your PC.** Lookups of the SteamIDs of the players in your lobby, sent to Leetify, to csst.at for players Leetify doesn't have, and, only if you saved a Steam Web API key, to Steam's Web API to see which of them are friends. Your API keys stay on your PC, encrypted with your system's keychain when one is available. Details: [How it works](docs/HOW-IT-WORKS.md#privacy).
+- **What leaves your PC.** Lookups of the SteamIDs of the players in your lobby, sent to Leetify, to csst.at for players Leetify doesn't have, and, only if you saved a Steam Web API key, to Steam's Web API to see which of them are friends and which country their profile shows. Your API keys stay on your PC, encrypted with your system's keychain when one is available. Details: [How it works](docs/HOW-IT-WORKS.md#privacy).
 
 ## Installation
 
@@ -128,6 +129,7 @@ Lookups work without a key, but Leetify limits how many you can make. A free key
 
 Everything works without one. A Steam Web API key adds:
 
+- **Country flags:** shows the country on each checked player's Steam profile. Players with a private profile, or no country set, have no flag
 - **Friend badges:** shows which players in your lobby are friends on Steam
 - **Find your own friends if using the `status` console command:** matches the names the `status` command prints to every friend of yours, including ones who appear offline (your friends list must be public). See [Finding friends in your match](docs/FINDING-FRIENDS.md#the-status-command-recommended)
 - **Custom profile links:** lets *Check a player* use `steamcommunity.com/id/name` links (without a key, the app reads the profile page instead)
@@ -188,6 +190,8 @@ Custom profile links (`steamcommunity.com/id/name`) work too.
 CS2Clean is a fork of [cheatscanner.eu](https://github.com/EspectroDK/cheatscanner.eu)'s companion app.
 
 Player data is provided by [Leetify](https://leetify.com), and by [csst.at](https://csst.at) for players Leetify has no profile for. CS2Clean does not look at demos and makes no accusations — treat a flag as "worth a closer look", not as proof of cheating.
+
+Country flag icons are from [country-flag-icons](https://gitlab.com/catamphetamine/country-flag-icons), MIT License, © 2020 @catamphetamine.
 
 This project has been developed using AI tools - Claude Opus 5.5, Sonnet 5.5, Qwen3.6-35B, and gpt-oss-20b.
 

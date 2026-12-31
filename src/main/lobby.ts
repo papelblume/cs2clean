@@ -1,4 +1,4 @@
-// Keeps the lobby rows (roster + class) up to date. Looks up only Steam IDs it hasn't seen recently, so a
+// Keeps the lobby rows (roster + class + country) up to date. Looks up only Steam IDs it hasn't seen recently, so a
 // roster update (kills, team switch) doesn't cause a new request.
 //
 // At most MAX_LOOKUPS lobby players (plus the few added by hand) are ever looked up, so all of them go out in one call;
@@ -70,6 +70,10 @@ const UNKNOWN_NAME = "Unknown player";
 const FRIENDSHIP_RETRY_MS = 30_000;
 const FRIENDSHIP_RETRIES = 3;
 
+/** A country lookup Steam didn't answer is tried again this way too; a new match allows that many tries again. */
+const COUNTRY_RETRY_MS = 30_000;
+const COUNTRY_RETRIES = 3;
+
 export interface LobbyOptions {
   /** Wait this long after a roster change before asking, so a filling lobby costs one request (ms). */
   debounceMs?: number;
@@ -92,6 +96,13 @@ export interface LobbyOptions {
   onFriendshipKeyError?: (message: string) => void;
   /** Try friendship grouping again after this long when Steam couldn't answer for everybody (ms). */
   friendshipRetryMs?: number;
+  /**
+   * The Steam profile country of the given players (null when Steam couldn't be asked); only called while there is a
+   * Steam Web API key. Absent: no countries.
+   */
+  countries?: (steamIds: string[], apiKey: string) => Promise<Map<string, string | null> | null>;
+  /** Try a failed country lookup again after this long (ms). */
+  countryRetryMs?: number;
   now?: () => number;
 }
 
@@ -125,6 +136,14 @@ export class LobbyService {
   private friendshipRetryRoster: string | null = null;
   private friendshipRetriesLeft = 0;
   private friendshipRetryTimer: NodeJS.Timeout | null = null;
+  /** Steam profile country by Steam ID; a null code means Steam was asked and there is none to show. */
+  private countries = new Map<string, { code: string | null; at: number }>();
+  /** Steam IDs a country lookup is out for. */
+  private countriesAsked = new Set<string>();
+  /** Bumped when a country lookup still out must be ignored: a new key, dispose. */
+  private countryPass = 0;
+  private countryRetriesLeft = COUNTRY_RETRIES;
+  private countryRetryTimer: NodeJS.Timeout | null = null;
   private disposed = false;
 
   constructor(private lookup: Lookup, private onChange: () => void, private opts: LobbyOptions = {}) {}
@@ -148,6 +167,7 @@ export class LobbyService {
       this.localPlayerDoneFor = null;
       this.blocked = null; // one more try per match: the key may have been fixed at the source
       this.resetFriendships(); // the previous match's groups must not show on this one's players while the new pass runs
+      this.countryRetriesLeft = COUNTRY_RETRIES;
     }
     const roster = match ? this.rosterSig(match) : null;
     const rosterChanged = roster !== this.lastRoster;
@@ -180,13 +200,15 @@ export class LobbyService {
     this.opts.localSteamId = steamId;
   }
 
-  /** A new Steam Web API key (null: none). The lobby and its lookups stay; only the friendship groups are redone. */
+  /** A new Steam Web API key (null: none). The lobby and its lookups stay; friendship groups and countries are redone. */
   setSteamApiKey(key: string | null): void {
     if (this.disposed || key === (this.opts.steamApiKey ?? null)) return;
     this.opts.steamApiKey = key;
     // Whatever an earlier pass found, or is still finding, was found with the old key.
     this.resetFriendships();
+    this.resetCountries();
     void this.computeFriendshipGroups(); // does nothing without a key, a match or two players
+    void this.fetchCountries(); // the players already checked aren't checked again, so their countries are asked for here
     this.onChange();
   }
 
@@ -220,6 +242,16 @@ export class LobbyService {
     this.friendshipRetryTimer = null;
   }
 
+  /** Forgets the countries, and any lookup of them still out or waiting to be retried. */
+  private resetCountries(): void {
+    this.countries.clear();
+    this.countriesAsked.clear();
+    this.countryPass++;
+    this.countryRetriesLeft = COUNTRY_RETRIES;
+    if (this.countryRetryTimer) clearTimeout(this.countryRetryTimer);
+    this.countryRetryTimer = null;
+  }
+
   private get limit(): number {
     return this.opts.maxPlayers ?? MAX_LOOKUPS;
   }
@@ -228,9 +260,10 @@ export class LobbyService {
     return (this.match?.players ?? []).map((p, i) => {
       if (i >= this.limit && p.via !== "manual")
         return { ...p, classification: null, totalMatches: 0, status: "skipped", detail: null, reputation: null,
-                 note: `Not checked: only the first ${this.limit} players of a lobby are looked up`, groupId: null, groupName: null };
-      if (!p.steamId) return { ...p, classification: null, totalMatches: 0, status: "no-steam-id", detail: null, reputation: null, note: null, groupId: null, groupName: null };
+                 note: `Not checked: only the first ${this.limit} players of a lobby are looked up`, groupId: null, groupName: null, country: null };
+      if (!p.steamId) return { ...p, classification: null, totalMatches: 0, status: "no-steam-id", detail: null, reputation: null, note: null, groupId: null, groupName: null, country: null };
       const c = this.cache.get(p.steamId);
+      const country = this.countries.get(p.steamId)?.code ?? null;
       if (c)
         return {
           ...p,
@@ -239,11 +272,12 @@ export class LobbyService {
           classification: c.classification, totalMatches: c.totalMatches, status: "ok", detail: c.detail, reputation: c.reputation, note: c.note,
           groupId: this.friendshipGroups.get(p.steamId!)?.groupId ?? null,
           groupName: this.friendshipGroups.get(p.steamId!)?.groupName ?? null,
+          country,
         };
       // On hold: nobody is looked up, so players who came after the hold began show the reason too, not "loading".
       const failed = this.failed.has(p.steamId) || this.blocked !== null;
       return { ...p, classification: null, totalMatches: 0, status: failed ? "error" : "loading", detail: null, reputation: null, note: failed ? this.failed.get(p.steamId) ?? this.blocked : null,
-               groupId: null, groupName: null };
+               groupId: null, groupName: null, country };
     });
   }
 
@@ -300,6 +334,7 @@ export class LobbyService {
     const clears = this.clears;
 
     const batch = ids;
+    void this.fetchCountries(); // alongside the check, so the flags don't wait for Leetify or the csst.at fallback
 
     let retryIn: number | null = null;
     try {
@@ -378,6 +413,37 @@ export class LobbyService {
     this.onChange();
   }
 
+  /** Asks Steam for the countries of the checked players that have no recent answer. */
+  private async fetchCountries(): Promise<void> {
+    const key = this.opts.steamApiKey, ask = this.opts.countries;
+    if (!key || !ask || this.disposed) return;
+    const ttl = this.opts.ttlMs ?? 6 * 60 * 60 * 1000; // as long as a lookup is kept
+    const ids = [...new Set(this.lookedUp(this.match).flatMap((p) => (p.steamId ? [p.steamId] : [])))].filter((id) => {
+      const known = this.countries.get(id);
+      return !this.countriesAsked.has(id) && (!known || this.now - known.at > ttl);
+    });
+    if (ids.length === 0) return;
+    const pass = this.countryPass;
+    for (const id of ids) this.countriesAsked.add(id);
+    const found = await ask(ids, key).catch(() => null);
+    if (pass !== this.countryPass) return; // the key changed or the lobby stopped while Steam was answering
+    for (const id of ids) this.countriesAsked.delete(id);
+    if (!found) return this.retryCountries();
+    const at = this.now;
+    for (const id of ids) this.countries.set(id, { code: found.get(id) ?? null, at });
+    this.onChange();
+  }
+
+  /** A flag is a nicety: a few more tries, and no notice when they don't help. */
+  private retryCountries(): void {
+    if (this.countryRetryTimer || this.countryRetriesLeft <= 0) return;
+    this.countryRetriesLeft--;
+    this.countryRetryTimer = setTimeout(() => {
+      this.countryRetryTimer = null;
+      void this.fetchCountries();
+    }, this.opts.countryRetryMs ?? COUNTRY_RETRY_MS);
+  }
+
   /** Fetch friends lists for all lobby players and compute connected components. */
   private async computeFriendshipGroups(): Promise<void> {
     const key = this.opts.steamApiKey;
@@ -454,6 +520,9 @@ export class LobbyService {
   dispose(): void {
     this.disposed = true;
     this.friendshipPass++;
+    this.countryPass++;
+    if (this.countryRetryTimer) clearTimeout(this.countryRetryTimer);
+    this.countryRetryTimer = null;
     if (this.friendshipRetryTimer) clearTimeout(this.friendshipRetryTimer);
     this.friendshipRetryTimer = null;
     if (this.timer) clearTimeout(this.timer);

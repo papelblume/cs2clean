@@ -38,6 +38,11 @@ const FAKE_GROUPS: Record<number, { groupId: string | null; groupName: string | 
   6: { groupId: "group-beta", groupName: "2 friends" },   // n0va
 };
 
+/** Fake Steam profile countries for dev mode; some players show none. */
+const FAKE_COUNTRIES: Record<string, string> = {
+  Nova: "SE", Kestrel: "FI", Oberon_7: "BR", pixelwolf: "US", Brakk: "DE", n0va: "PL", sundial: "JP", quietfox: "CA",
+};
+
 /** A typical player's Leetify numbers (as the API sends them), with overrides. */
 const metrics = (o: Partial<PlayerMetrics> = {}): PlayerMetrics => ({
   leetify: 0.4, aim: 48.2, positioning: 47.9, utility: 45.1, clutch: 0.02, opening: -0.01,
@@ -113,6 +118,7 @@ function simulated(): Bridge {
     steamId: status === "no-steam-id" ? null : String(76561198000000001n + BigInt(slot)),
     groupId: FAKE_GROUPS[slot]?.groupId ?? null,
     groupName: FAKE_GROUPS[slot]?.groupName ?? null,
+    country: status === "skipped" ? null : FAKE_COUNTRIES[name] ?? null,
   })) : [];
   let state: AppState = {
     version: "1.0.0",

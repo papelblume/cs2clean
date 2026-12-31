@@ -14,6 +14,7 @@ import { detailLayout, detailWidth, OVERLAY_MARGIN, type DetailLayout } from "..
 import type { AppState, AxisLevel, LobbyRow } from "../shared/types";
 import { bridge } from "./bridge";
 import { ClassBadge, Logo, mapName, SideEmblem, TIER_LABELS, Wordmark } from "./brand";
+import { CountryFlag } from "./flag";
 import { PlayerRanks } from "./ranks";
 import { ago, clutchDisplay, cspLevel, flagged, headshotFact, matchesFact, PlayerClass, ratingDisplay, show, sprayAccuracyLevel, spottedAccuracyLevel, ttdLevel, winrateDisplay } from "./parts";
 import { playSiren } from "./siren";
@@ -130,6 +131,7 @@ function Line({ r }: { r: LobbyRow }) {
     <div className={`ov-row${r.isLocal ? " is-local" : ""}`} style={groupStyle}>
       <SideEmblem side={r.side} size={14} />
       <span className="ov-name">{r.name}</span>
+      <CountryFlag code={r.country} />
       <PlayerRanks m={r.detail?.metrics} compact />
       {r.groupName && <span className="ov-group-badge" title={`${r.groupName} in this lobby`}>{r.groupName}</span>}
       {r.via === "profile" && <span className="ov-group-badge" title="Found from Steam's profile page, which can be ten minutes out of date: this friend may not be in your match">maybe</span>}
@@ -203,6 +205,7 @@ function Card({ r, compact }: { r: LobbyRow; compact?: boolean }) {
     <section className={`ov-card${r.classification ? ` tone-${r.classification.toLowerCase()}` : ""}`}>
       <div className="ov-card-head">
         <span className="ov-name">{r.name}{r.isLocal && <span className="you"> (you)</span>}</span>
+        <CountryFlag code={r.country} />
         <PlayerRanks m={m} compact />
         <span className="row-spacer" />
         {r.classification && r.classification !== "INSUFFICIENT_DATA" && <ClassBadge value={r.classification} compact />}

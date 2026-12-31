@@ -707,4 +707,54 @@ describe("LobbyService", () => {
       expect(vi.getTimerCount()).toBe(0);
     });
   });
+
+  describe("countries", () => {
+    const lookup = async (ids: string[]) => ids.map(ok);
+    const answer = async (ids: string[]) => new Map<string, string | null>(ids.map((id) => [id, id === A ? "SE" : null]));
+    const opts = { debounceMs: 10, steamApiKey: "key", countryRetryMs: 1000 };
+
+    it("asks once for each checked player, players added by hand included, and not for skipped ones", async () => {
+      const countries = vi.fn(answer);
+      const lobby = new LobbyService(lookup, () => {}, { ...opts, maxPlayers: 2, countries });
+      const roster = [player(0, A), player(1, B), player(2, C)];
+      lobby.setMatch({ ...match(), players: roster });
+      await vi.advanceTimersByTimeAsync(50);
+      lobby.setMatch({ ...match(), players: [...roster, { ...player(3, D), via: "manual" }] });
+      await vi.advanceTimersByTimeAsync(50);
+      expect(countries.mock.calls.map((c) => c[0])).toEqual([[A, B], [D]]);
+      expect(lobby.rows().map((r) => r.country)).toEqual(["SE", null, null, null]);
+      lobby.dispose();
+    });
+
+    it("has them while the check itself is still out", async () => {
+      const lobby = new LobbyService(() => new Promise<LobbyAnswer[]>(() => {}), () => {}, { ...opts, countries: answer });
+      lobby.setMatch(match(A));
+      await vi.advanceTimersByTimeAsync(50);
+      expect(lobby.rows()[0]).toMatchObject({ status: "loading", country: "SE" });
+      lobby.dispose();
+    });
+
+    it("tries a failed request again a few times, then leaves it", async () => {
+      const countries = vi.fn(async () => null);
+      const lobby = new LobbyService(lookup, () => {}, { ...opts, countries });
+      lobby.setMatch(match(A));
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(countries).toHaveBeenCalledTimes(4); // once and three retries
+      expect(lobby.rows()[0].country).toBeNull();
+      lobby.dispose();
+    });
+
+    it("drops an answer that was asked for with a key that has since been removed", async () => {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const lobby = new LobbyService(lookup, () => {}, { ...opts, countries: async (ids) => { await gate; return answer(ids); } });
+      lobby.setMatch(match(A));
+      await vi.advanceTimersByTimeAsync(50);
+      lobby.setSteamApiKey(null);
+      release();
+      await vi.advanceTimersByTimeAsync(50);
+      expect(lobby.rows()[0].country).toBeNull();
+      lobby.dispose();
+    });
+  });
 });

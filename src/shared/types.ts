@@ -131,6 +131,11 @@ export interface LobbyRow extends RosterPlayer {
   groupId: string | null;
   /** Group label for display, e.g. "3 friends"; null when solo. */
   groupName: string | null;
+  /**
+   * The country on the player's Steam profile (ISO 3166-1 alpha-2, e.g. "SE"; main/steam/countries.ts). Null without a
+   * Steam Web API key, when the profile shows none, or until Steam has answered.
+   */
+  country: string | null;
 }
 
 export type GameSourceKind = "steam" | "overwolf" | "replay";
@@ -149,7 +154,7 @@ export interface AppState {
     fallback: { working: boolean | null; reason: string | null };
   };
   steam: {
-    /** A Steam Web API key is saved. Used for grouping friends in the lobby. */
+    /** A Steam Web API key is saved. Used for country flags and for grouping friends in the lobby. */
     hasKey: boolean;
   };
   /** Shown once, e.g. "Leetify rejected the API key". */

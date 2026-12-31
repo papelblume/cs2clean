@@ -230,6 +230,13 @@ h2.collapsible.collapsed { margin-bottom: 0; }
 .ov-name .you { color: var(--muted); font-weight: 400; font-size: 0.8rem; }
 .matches.low { opacity: 0.55; font-style: italic; }
 
+/* ---------------------------------------------------------------- country flag (from the Steam profile), before the ranks */
+.flag { display: block; flex: none; width: 18px; height: 12px; border-radius: 2px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14); }
+.ov .flag { width: 16.5px; height: 11px; }
+/* With flags the list is wider, or they would squeeze the names of players who also have ranks and a friends badge. */
+.ov:has(.ov-row .flag, .ov-row .flag-code) { width: 400px; }
+.flag-code { flex: none; font: 700 0.7rem var(--display); letter-spacing: 0.04em; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 3px; }
+
 /* ---------------------------------------------------------------- ranks: Premier rating, FACEIT level and Elo */
 /* One size variable drives the whole group: the Premier badge is sized in em, as Leetify's is. The ranks follow the name
    directly (.row-spacer pushes the class to the right), with no gap between the Premier badge and the FACEIT group. */

@@ -27,16 +27,25 @@ vi.mock("../src/main/steam/vanity", () => vanity);
 const playerName = vi.hoisted(() => ({ lookupPlayerName: vi.fn(async (_steamId: string, _key: string | null, _f?: unknown): Promise<string | null> => null) }));
 vi.mock("../src/main/steam/player-name", () => playerName);
 
-/** A fake Leetify public API: profiles by SteamID64 (default: an average player), and the one key it accepts. */
+/**
+ * A fake Leetify public API: profiles by SteamID64 (default: an average player), and the one key it accepts. It also
+ * answers Steam's GetPlayerSummaries (the countries), from `countries`, without counting that as a Leetify request.
+ */
 function fakeLeetify() {
   const s = { lookups: [] as string[], keys: [] as (string | null)[], goodKey: "good-key" as string | null, requireKey: false,
               profiles: {} as Record<string, LeetifyProfile>, missing: new Set<string>(), down: false,
               /** Every profile request, answered or not; and the 403 for all of them that a key without access gets. */
-              attempts: 0, forbidAll: false };
+              attempts: 0, forbidAll: false,
+              countries: {} as Record<string, string>, countryKeys: [] as string[] };
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
   const fetchImpl = (async (url: string, init?: RequestInit) => {
     if (s.down) throw new TypeError("fetch failed");
     const u = new URL(url);
+    if (u.pathname === "/ISteamUser/GetPlayerSummaries/v0002/") {
+      s.countryKeys.push(u.searchParams.get("key") ?? "");
+      const players = (u.searchParams.get("steamids") ?? "").split(",").map((steamid) => ({ steamid, loccountrycode: s.countries[steamid] }));
+      return json(200, { response: { players } });
+    }
     const key = new Headers(init?.headers).get("_leetify_key");
     if (u.pathname === "/api-key/validate") return key && key === s.goodKey ? json(200, {}) : json(401, { error: "bad key" });
     s.attempts++;
@@ -249,6 +258,26 @@ describe("Controller", () => {
 
     await vi.advanceTimersByTimeAsync(10_000);
     expect(server.s.lookups).toHaveLength(lookups); // Leetify wasn't asked again
+    c.stop();
+  });
+
+  it("shows each checked player's Steam profile country, only while there is a Steam key", async () => {
+    const source = new FakeSource();
+    const { c, server } = setup({}, source);
+    server.s.countries = { [P(0).steamId]: "SE", [P(1).steamId]: "br" }; // P(2) shows none
+    c.start();
+    source.send({ players: [P(0), P(1), P(2)] });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(c.state.lobby.rows.map((r) => r.country)).toEqual([null, null, null]);
+    expect(server.s.countryKeys).toEqual([]); // no key, no request
+
+    expect(await c.setSteamApiKey("steam-key")).toBe(true); // saved mid-match: the players already checked get theirs
+    await vi.advanceTimersByTimeAsync(50);
+    expect(c.state.lobby.rows.map((r) => r.country)).toEqual(["SE", "BR", null]);
+    expect(server.s.countryKeys).toEqual(["steam-key"]);
+
+    c.clearSteamApiKey();
+    expect(c.state.lobby.rows.map((r) => r.country)).toEqual([null, null, null]);
     c.stop();
   });
 

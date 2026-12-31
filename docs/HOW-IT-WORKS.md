@@ -22,7 +22,7 @@ This page is for anyone curious about what the app reads, what it sends, and whe
 | **Steam's friends list** *(optional)* | Steam's players list leaves out your friends. With Steam's debug port on, the app reads the status line Steam's friends list shows for each friend ("Competitive - Office [ 5 : 0 ]", read-only, over a local port) and adds friends whose line equals yours. |
 | **CS2's `console.log`** *(optional)* | With CS2 launched with `-condebug`, the player list the `status` command prints in the CS2 console (read-only: the app only reads the file). Names that match your friends are added. |
 | **Steam profile pages** *(fallback)* | Only when neither of the above is in use: a friend's public Steam profile popup shows the map they are on, up to 10 minutes late. Matches are added as guesses, marked "maybe". |
-| **Steam Web API** *(optional)* | Each lobby player's friends list, to mark who is friends with whom, the names of all your friends, to match the `status` list, and the name of a player you add by hand. Needs your own Steam Web API key. |
+| **Steam Web API** *(optional)* | The country on each checked player's profile, for the flag next to their name. Each lobby player's friends list, to mark who is friends with whom, the names of all your friends, to match the `status` list, and the name of a player you add by hand. Needs your own Steam Web API key. |
 | **GitHub** | The number of the latest release, for the update banner. |
 
 ## Local connections

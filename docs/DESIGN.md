@@ -167,6 +167,7 @@ Manages player lookups and caching:
 - Handles rate limiting and retries
 - Tops up player list with scraped data from csst.at when API returns "not found"
 - Only looks up the first 10 players of a lobby, plus up to 5 added by hand
+- With a Steam Web API key, asks Steam for the country of the players it looks up (`main/steam/countries.ts`, `loccountrycode` from GetPlayerSummaries), alongside the lookup so the flag doesn't wait for it. An answer is kept 6 hours, a failed request is retried 3 times 30 seconds apart without a notice, and a new or removed key starts over. The window and overlay draw the flag (`renderer/flag.tsx`, SVGs bundled from `country-flag-icons`: Windows has no flag emoji) between the name and the ranks; the overlay list is 400 px wide instead of 368 while it shows any
 
 ### Leetify Client (`src/main/leetify.ts`)
 

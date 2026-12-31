@@ -5,6 +5,7 @@ import type { AppState, LobbyRow } from "../shared/types";
 import { bridge } from "./bridge";
 import { ChevronIcon, DISCLAIMER, Logo, mapName, SideEmblem, TrashIcon, Wordmark } from "./brand";
 import leetifyBadge from "../../assets/Leetify-Badge-White-Small.png";
+import { CountryFlag } from "./flag";
 import { PlayerClass } from "./parts";
 import { GroupStack } from "./group-stack";
 import { PlayerRanks } from "./ranks";
@@ -161,14 +162,14 @@ function ApiKeysCard({ s }: { s: AppState }) {
             <div className="account">
               <div className="account-text">
                 <strong>Steam Web API key</strong>
-                <span className="muted small">Saved. Groups friends in your lobby.</span>
+                <span className="muted small">Saved. Shows country flags and groups friends in your lobby.</span>
               </div>
               <button className="button quiet small-button" onClick={bridge.clearSteamApiKey}>Remove</button>
             </div>
           ) : (
             <>
               <p className="small">
-                Groups players by Steam friendship in your lobby. Optional — get a key at
+                Shows each player's country flag and groups players by Steam friendship in your lobby. Optional — get a key at
                 <button className="leetify-link" onClick={() => bridge.openSteamDeveloper()}>steamcommunity.com/dev/apikey</button>
               </p>
               <div className="row">
@@ -355,6 +356,7 @@ function LobbyLine({ r, groupSize }: { r: LobbyRow; groupSize: number }) {
         onClick={() => r.steamId && bridge.openPlayer(r.steamId)}>
         {r.name}
       </button>
+      <CountryFlag code={r.country} />
       <PlayerRanks m={r.detail?.metrics} />
       {(r.isLocal || r.via) && (
         <span className="player-tags">
